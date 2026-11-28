@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Return Period and IDF</title>
+<meta name="description" content="Fit Gumbel and GEV distributions to annual maximum rainfall, get return levels and IDF curves using the IMD one-third rule.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<nav class="top"><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap">
+  <h1>Return Period and IDF Calculator</h1>
+  <p class="sub">Paste the largest one-day rainfall of each year. The tool fits Gumbel and GEV distributions, tells you the 2 to 100 year rainfall, and builds IDF curves.</p>
+
+  <div class="calc">
+    <div class="panel">
+      <label for="data">Annual maximum one-day rainfall (mm), one value per year</label>
+      <textarea id="data"></textarea>
+      <div class="hint">Sample numbers for trying the tool, not real station data. Paste your own, separated by commas, spaces or new lines. You can also paste two columns: year and rainfall.</div>
+      <label for="file">Or open a CSV file</label>
+      <input id="file" type="file" accept=".csv,.txt">
+      <label for="dist">Distribution for the IDF curves</label>
+      <select id="dist"><option value="gev">GEV (L-moments)</option><option value="gum">Gumbel</option></select>
+      <label style="display:flex;gap:10px;align-items:center;font-weight:400"><input id="f24" type="checkbox" checked> Change one-day rainfall to true 24-hour maximum (× 1.13)</label>
+    </div>
+
+    <section class="panel result" aria-live="polite">
+      <div class="cap">100-year one-day rainfall</div>
+      <div class="big" id="q100">0 <small>mm</small></div>
+      <div class="stats" id="stats"></div>
+      <div class="fig"><svg id="ch" role="img" aria-label="Rainfall against return period with observed points and fitted curves"></svg></div>
+      <div class="legend" id="lg"></div>
+    </section>
+  </div>
+
+  <div class="calc" style="margin-top:24px">
+    <div class="panel">
+      <h2>Return levels</h2>
+      <div class="scroll"><table id="rl"></table></div>
+      <div class="btns"><button id="c1">Copy table</button></div>
+    </div>
+    <div class="panel">
+      <h2>IDF curves</h2>
+      <div class="fig"><svg id="idf" role="img" aria-label="Intensity against duration for several return periods"></svg></div>
+      <div class="legend" id="lg2"></div>
+      <div class="scroll" style="margin-top:12px"><table id="it"></table></div>
+      <div class="btns"><button id="c2">Copy IDF table</button></div>
+    </div>
+  </div>
+
+  <section class="notes">
+    <h2>How it works</h2>
+    <p><b>Plotting positions.</b> Observed values are ranked from largest (rank 1) to smallest, and each gets a return period <code>T = (n + 1) / rank</code> (Weibull formula).</p>
+    <p><b>Gumbel.</b> Uses the method of moments: <code>x = mean + K × std</code>, with frequency factor <code>K = −(√6/π)(0.5772 + ln(ln(T/(T−1))))</code>.</p>
+    <p><b>GEV.</b> Fitted with L-moments (Hosking's method). It has a third, shape parameter, so it can bend to fit heavy tails better than Gumbel. It needs a reasonably long record, ideally 25 years or more.</p>
+    <p><b>IDF.</b> Short-duration rainfall is estimated from the 24-hour value with the IMD one-third rule: <code>P(t) = P(24) × (t/24)^(1/3)</code>, and intensity is <code>P(t) / t</code>. This is a common approximation when no short-duration records are available. Use real hourly data when you have it.</p>
+  </section>
+</div></main>
+<script src="../assets/common.js"></script>
+<script>
+{
+const {fmt, $, plot, legend, copy, rows, readFile} = H2O;
+const SAMPLE = "145 210 168 192 250 176 138 305 184 221 160 199 268 152 231 187 174 340 205 163 227 196 181 259 214 149 288 171 239 202";
+const TS = [2, 5, 10, 25, 50, 100];
+const DUR = [0.25, 0.5, 1, 2, 3, 6, 12, 24];
+const COL = ["#4fc1c6", "#1f78a8", "#6a4fd8", "#a8551b", "#d6127e", "#c0392b"];
+$("data").value = SAMPLE;
+
+function gamma(z) {
+  if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gamma(1 - z));
+  const g = 7, c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  z -= 1; let x = c[0];
+  for (let i = 1; i < g + 2; i++) x += c[i] / (z + i);
+  const t = z + g + 0.5;
+  return Math.sqrt(2 * Math.PI) * t ** (z + 0.5) * Math.exp(-t) * x;
+}
+function fitGumbel(x) {
+  const n = x.length, m = x.reduce((a, b) => a + b, 0) / n;
+  const s = Math.sqrt(x.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1));
+  return T => m - Math.sqrt(6) / Math.PI * (0.5772 + Math.log(Math.log(T / (T - 1)))) * s;
+}
+function fitGEV(x) {
+  const a = [...x].sort((p, q) => p - q), n = a.length;
+  let b0 = 0, b1 = 0, b2 = 0;
+  a.forEach((v, i) => { b0 += v; b1 += v * i / (n - 1); b2 += v * i * (i - 1) / ((n - 1) * (n - 2)); });
+  b0 /= n; b1 /= n; b2 /= n;
+  const l1 = b0, l2 = 2 * b1 - b0, l3 = 6 * b2 - 6 * b1 + b0, t3 = l3 / l2;
+  const c = 2 / (3 + t3) - Math.log(2) / Math.log(3), k = 7.8590 * c + 2.9554 * c * c;
+  const al = l2 * k / ((1 - 2 ** -k) * gamma(1 + k)), xi = l1 + al * (gamma(1 + k) - 1) / k;
+  const f = T => { const y = -Math.log(1 - 1 / T); return Math.abs(k) < 1e-6 ? xi - al * Math.log(y) : xi + al * (1 - y ** k) / k; };
+  f.k = k; return f;
+}
+
+let cur = null;
+function run() {
+  const rs = rows($("data").value).map(r => r.map(Number).filter(Number.isFinite)).filter(r => r.length);
+  const twoCols = rs.length > 1 && rs.every(r => r.length === 2 && r[0] > 1800 && r[0] < 2200);
+  const vals = (twoCols ? rs.map(r => r[1]) : rs.flat()).filter(v => v > 0);
+  if (vals.length < 5) { $("q100").innerHTML = "Need 5+ values"; return; }
+  const gum = fitGumbel(vals), gev = fitGEV(vals), n = vals.length;
+  const mean = vals.reduce((a, b) => a + b, 0) / n;
+  $("q100").innerHTML = `${fmt(gev(100))} <small>mm (GEV)</small>`;
+  $("stats").innerHTML = [["Years of data", fmt(n)], ["Mean (mm)", fmt(mean)], ["Largest (mm)", fmt(Math.max(...vals))], ["GEV shape k", fmt(gev.k, 3)]]
+    .map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  const obs = [...vals].sort((a, b) => b - a).map((v, i) => [(n + 1) / (i + 1), v]);
+  const curve = f => { const p = []; for (let i = 0; i <= 60; i++) { const T = 1.01 * (200 / 1.01) ** (i / 60); p.push([T, f(T)]); } return p; };
+  plot($("ch"), {xlog: true, xlab: "Return period (years)", ylab: "Rainfall (mm)", xmin: 1, xmax: 200,
+    series: [{pts: curve(gum), color: "#a8551b", dash: "6 4"}, {pts: curve(gev), color: "#1f78a8"}, {pts: obs, color: "#d6127e", dots: true}]});
+  legend($("lg"), [{name: "Observed", color: "#d6127e"}, {name: "GEV", color: "#1f78a8"}, {name: "Gumbel", color: "#a8551b"}]);
+
+  $("rl").innerHTML = `<tr><th>Return period</th><th>Gumbel (mm)</th><th>GEV (mm)</th><th>Per year</th></tr>` +
+    TS.map(T => `<tr><td>${T} years</td><td>${fmt(gum(T))}</td><td>${fmt(gev(T))}</td><td>${fmt(100 / T, 0)}%</td></tr>`).join("");
+
+  const f = $("dist").value === "gev" ? gev : gum, fac = $("f24").checked ? 1.13 : 1;
+  const I = (T, t) => f(T) * fac * (t / 24) ** (1 / 3) / t;
+  plot($("idf"), {xlog: true, ylog: true, xlab: "Duration (hours)", ylab: "Intensity (mm/h)",
+    series: TS.map((T, i) => ({pts: DUR.map(t => [t, I(T, t)]), color: COL[i]}))});
+  legend($("lg2"), TS.map((T, i) => ({name: `${T} years`, color: COL[i]})));
+  $("it").innerHTML = `<tr><th>Duration</th>${TS.map(T => `<th>${T} yr</th>`).join("")}</tr>` +
+    DUR.map(t => `<tr><td>${t < 1 ? fmt(t * 60) + " min" : fmt(t) + " h"}</td>${TS.map(T => `<td>${fmt(I(T, t), 1)}</td>`).join("")}</tr>`).join("");
+  cur = {gum, gev, I};
+}
+const tableText = id => [...$(id).rows].map(r => [...r.cells].map(c => c.textContent).join(",")).join("\n");
+$("c1").addEventListener("click", e => copy(e.target, tableText("rl")));
+$("c2").addEventListener("click", e => copy(e.target, "Intensity in mm/h\n" + tableText("it")));
+for (const id of ["data", "dist", "f24"]) $(id).addEventListener("input", run);
+readFile($("file"), t => { $("data").value = t; run(); });
+run();
+}
+</script>
+</body>
+</html>

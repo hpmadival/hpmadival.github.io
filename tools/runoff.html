@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Runoff Calculator</title>
+<meta name="description" content="SCS Curve Number runoff calculator with land use and hydrologic soil group presets. Works in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a clear lab calculator
+   IDEA: a rain gauge sheet: rain in, runoff out
+   PICTURE: the live runoff number, big, with the rainfall-runoff curve for this CN
+   COLOUR and TYPE: same survey palette as Hydro Tools; Overpass
+   LAYOUT: inputs left, result and curve right, method notes below */
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e6eef0);--soft:light-dark(#4b5d66,#9fb4bb);
+--sea:light-dark(#bfe3ee,#123544);--land:light-dark(#f3f1e2,#152a33);--contour:light-dark(#a8551b,#d08a55);
+--river:light-dark(#1f78a8,#5fb7e0);--gauge:#d6127e;--card:light-dark(#ffffff,#132630);--line:light-dark(#dcd8c4,#24404c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--river)}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+nav{padding:14px max(5vw,16px);border-bottom:1px solid var(--line)}
+nav a{color:var(--ink);text-decoration:none;font-weight:800;display:inline-block;padding:10px 0}
+h1{font-size:clamp(30px,4.5vw,46px);line-height:1.05;font-weight:800;margin:0 0 8px;text-wrap:balance}
+h2{font-size:22px;margin:0 0 8px}
+.sub{color:var(--soft);margin:0 0 24px;max-width:65ch}
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+label{display:block;font-weight:600;margin:14px 0 6px}
+label:first-child{margin-top:0}
+input,select{width:100%;min-height:44px;font:16px Overpass,sans-serif;padding:8px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+input:focus-visible,select:focus-visible{outline:3px solid var(--river);outline-offset:1px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.hint{font-size:13px;color:var(--soft);margin-top:4px}
+.result{background:var(--sea)}
+.big{font-size:clamp(44px,7vw,72px);font-weight:800;line-height:1;white-space:nowrap}
+.big small{font-size:.35em;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:16px 0}
+.stat{background:var(--card);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:20px;white-space:nowrap}
+.stat span{font-size:13px;color:var(--soft)}
+.fig{position:relative;min-height:260px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:13px Overpass,sans-serif;fill:var(--soft)}
+.notes{max-width:75ch}
+.notes code{background:var(--land);padding:1px 6px;border-radius:4px;overflow-wrap:anywhere}
+@media(max-width:760px){.calc{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<nav><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap">
+  <h1>Quick Runoff Calculator</h1>
+  <p class="sub">Find how much of a storm's rainfall becomes direct runoff, using the SCS Curve Number method. Change any value and the answer updates.</p>
+
+  <div class="calc">
+    <form class="panel" id="f">
+      <label for="p">Storm rainfall (mm)</label>
+      <input id="p" type="number" min="0" step="1" value="120">
+      <div class="row">
+        <div><label for="lu">Land use</label><select id="lu"></select></div>
+        <div><label for="hsg">Soil group</label>
+          <select id="hsg"><option>A</option><option selected>B</option><option>C</option><option>D</option></select></div>
+      </div>
+      <div class="hint">Soil group A is sandy and drains fast; D is clayey and drains slowly.</div>
+      <label for="cn">Curve Number (CN), for normal moisture</label>
+      <input id="cn" type="number" min="30" max="100" step="1">
+      <div class="hint">Filled in from land use and soil group. You can type your own value.</div>
+      <label for="amc">Soil wetness before the storm</label>
+      <select id="amc"><option value="1">Dry (AMC I)</option><option value="2" selected>Normal (AMC II)</option><option value="3">Wet (AMC III)</option></select>
+      <label for="a">Catchment area (km², optional)</label>
+      <input id="a" type="number" min="0" step="0.1" value="25">
+    </form>
+
+    <section class="panel result" aria-live="polite">
+      <div style="color:var(--soft);font-weight:600">Direct runoff depth</div>
+      <div class="big" id="q">0 <small>mm</small></div>
+      <div class="stats">
+        <div class="stat"><b id="c">0</b><span>Runoff coefficient</span></div>
+        <div class="stat"><b id="cnu">0</b><span>CN used</span></div>
+        <div class="stat"><b id="ia">0</b><span>Initial loss Ia (mm)</span></div>
+        <div class="stat"><b id="v">0</b><span>Runoff volume</span></div>
+      </div>
+      <div class="fig"><svg id="ch" role="img" aria-label="Curve of runoff against rainfall for the chosen Curve Number"></svg></div>
+    </section>
+  </div>
+
+  <section class="notes" style="margin-top:32px">
+    <h2>How it works</h2>
+    <p>The soil can hold back a maximum amount of water, <code>S = 25400 / CN − 254</code> mm. The first part of the rain, the initial loss <code>Ia = 0.2 S</code>, wets the ground and fills small hollows, so it never runs off. After that, runoff is <code>Q = (P − Ia)² / (P − Ia + S)</code>. If the rain is smaller than Ia, there is no runoff.</p>
+    <p>For dry or wet soil the CN is adjusted: <code>CN(I) = 4.2 CN / (10 − 0.058 CN)</code> and <code>CN(III) = 23 CN / (10 + 0.13 CN)</code>. Preset CN values are from the USDA TR-55 tables (good hydrologic condition). They are a starting point; local studies give better values for Indian catchments.</p>
+    <p class="hint">This is a single-storm estimate for teaching and quick checks, not a substitute for a calibrated model.</p>
+  </section>
+</div></main>
+
+<script>
+{
+const LU = [
+  ["Cultivated land (row crops)", [67,78,85,89]],
+  ["Bare fallow land", [77,86,91,94]],
+  ["Pasture or grassland", [39,61,74,80]],
+  ["Forest (good cover)", [30,55,70,77]],
+  ["Residential (about 38% paved)", [61,75,83,87]],
+  ["Commercial area (about 85% paved)", [89,92,94,95]],
+  ["Roads and roofs (fully paved)", [98,98,98,98]]
+];
+const $ = id => document.getElementById(id);
+$("lu").innerHTML = LU.map((l,i) => `<option value="${i}">${l[0]}</option>`).join("");
+const fmt = (x,d=0) => x.toLocaleString("en-IN",{maximumFractionDigits:d,minimumFractionDigits:d});
+
+function preset(){ $("cn").value = LU[$("lu").value][1]["ABCD".indexOf($("hsg").value)]; calc(); }
+
+function adjCN(cn, amc){
+  if (amc==1) return 4.2*cn/(10-0.058*cn);
+  if (amc==3) return Math.min(100, 23*cn/(10+0.13*cn));
+  return cn;
+}
+function runoff(P, cn){
+  if (cn >= 100) return P;
+  const S = 25400/cn - 254, Ia = 0.2*S;
+  return P > Ia ? (P-Ia)**2/(P-Ia+S) : 0;
+}
+
+let state = {P:0, cn:70};
+function calc(){
+  const P = Math.max(0, +$("p").value || 0);
+  const cn0 = Math.min(100, Math.max(30, +$("cn").value || 70));
+  const cn = adjCN(cn0, +$("amc").value);
+  const S = cn >= 100 ? 0 : 25400/cn - 254;
+  const Q = runoff(P, cn), A = Math.max(0, +$("a").value || 0);
+  $("q").innerHTML = `${fmt(Q,1)} <small>mm</small>`;
+  $("c").textContent = P > 0 ? fmt(Q/P,2) : "0";
+  $("cnu").textContent = fmt(cn,1);
+  $("ia").textContent = fmt(0.2*S,1);
+  const vol = Q*A*1000;
+  $("v").textContent = A > 0 ? (vol >= 1e6 ? `${fmt(vol/1e6,2)} Mm³` : `${fmt(vol)} m³`) : "Add area";
+  state = {P, cn};
+  draw();
+}
+
+const s = $("ch");
+function draw(){
+  const W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
+  const m = {l:44, r:14, t:14, b:36}, w = W-m.l-m.r, h = H-m.t-m.b;
+  const Pmax = Math.max(50, Math.ceil(state.P*1.5/50)*50);
+  const X = p => m.l + p/Pmax*w, Y = q => m.t + h - q/Pmax*h;
+  let d = "";
+  for (let i=0;i<=80;i++){ const p = Pmax*i/80; d += (i?"L":"M") + X(p).toFixed(1) + " " + Y(runoff(p,state.cn)).toFixed(1); }
+  const ticks = W < 520 ? [0,Pmax] : [0,Pmax/4,Pmax/2,3*Pmax/4,Pmax];
+  const q = runoff(state.P, state.cn);
+  s.innerHTML = `
+    ${ticks.map(t=>`<line x1="${m.l}" x2="${m.l+w}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/>
+      <text x="${m.l-8}" y="${Y(t)+4}" text-anchor="end">${fmt(t)}</text>
+      <text x="${X(t)}" y="${H-14}" text-anchor="middle">${fmt(t)}</text>`).join("")}
+    <line x1="${X(0)}" y1="${Y(0)}" x2="${X(Pmax)}" y2="${Y(Pmax)}" stroke="var(--soft)" stroke-dasharray="4 4"/>
+    <path d="${d}" fill="none" stroke="var(--river)" stroke-width="3"/>
+    <circle cx="${X(state.P)}" cy="${Y(q)}" r="7" fill="#d6127e" stroke="#fff" stroke-width="2"/>
+    <text x="${m.l+w}" y="${H-1}" text-anchor="end">Rainfall (mm)</text>
+    <text x="${m.l+4}" y="${m.t+12}">Runoff (mm)</text>`;
+}
+const ro = new ResizeObserver(draw); ro.observe(s);
+$("lu").addEventListener("change", preset);
+$("hsg").addEventListener("change", preset);
+for (const id of ["p","cn","amc","a"]) $(id).addEventListener("input", calc);
+$("f").addEventListener("submit", e => e.preventDefault());
+preset();
+}
+</script>
+</body>
+</html>

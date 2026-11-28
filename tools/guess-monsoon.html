@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guess the Monsoon</title>
+<meta name="description" content="A rainfall quiz: look at a city's monthly rainfall pattern and guess which Indian city it is.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<style>
+.game{max-width:900px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin-top:16px}
+.opts button{min-height:56px;font-size:17px;color:var(--ink);border-color:var(--line);background:var(--card)}
+.opts button.right{background:var(--good);border-color:var(--good);color:#fff}
+.opts button.wrong{background:var(--bad);border-color:var(--bad);color:#fff}
+.top2{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline}
+.score{font-size:20px;font-weight:800}
+</style>
+</head>
+<body>
+<nav class="top"><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap game">
+  <h1>Guess the Monsoon</h1>
+  <p class="sub">Every Indian city has its own rainfall rhythm. Look at the monthly rainfall and pick the city it belongs to.</p>
+  <section class="panel">
+    <div class="top2"><div class="cap" id="round">Round 1 of 6</div><div class="score" id="score">Score 0</div></div>
+    <div class="fig" style="min-height:280px;margin-top:10px"><svg id="ch" role="img" aria-label="Monthly rainfall bars for the mystery city"></svg></div>
+    <div class="hint" id="total"></div>
+    <div class="opts" id="opts"></div>
+    <div id="fb" aria-live="polite"></div>
+    <div class="btns"><button class="main" id="next" hidden>Next round</button></div>
+  </section>
+  <p class="hint">Rainfall values are rounded long-term monthly averages, close enough to show each city's pattern.</p>
+</div></main>
+<script src="../assets/common.js"></script>
+<script src="../assets/rain-normals.js"></script>
+<script>
+{
+const {fmt, $, plot, esc} = H2O, N = window.RAIN_NORMALS, M = window.MONTHS, ROUNDS = 6;
+let order = [], r = 0, score = 0, ans = null;
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function start() { order = shuffle([...N.keys()]).slice(0, ROUNDS); r = 0; score = 0; round(); }
+function round() {
+  ans = order[r];
+  const c = N[ans], others = shuffle([...N.keys()].filter(i => i !== ans)).slice(0, 3);
+  const opts = shuffle([ans, ...others]);
+  $("round").textContent = `Round ${r + 1} of ${ROUNDS}`;
+  $("score").textContent = `Score ${score}`;
+  $("total").textContent = `Yearly total: about ${fmt(c.mm.reduce((a, b) => a + b, 0), 0)} mm`;
+  plot($("ch"), {ylab: "Rainfall (mm)", bars: c.mm.map((v, i) => ({y: v, label: M[i], color: "#1f78a8"}))});
+  $("opts").innerHTML = opts.map(i => `<button data-i="${i}">${esc(N[i].city)}</button>`).join("");
+  $("fb").innerHTML = ""; $("next").hidden = true;
+}
+$("opts").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || !$("next").hidden) return;
+  const pick = +b.dataset.i, ok = pick === ans;
+  if (ok) score++;
+  for (const x of $("opts").children) { x.disabled = true; if (+x.dataset.i === ans) x.classList.add("right"); else if (x === b) x.classList.add("wrong"); }
+  $("score").textContent = `Score ${score}`;
+  const c = N[ans];
+  $("fb").innerHTML = `<div class="${ok ? "ok" : "warn"}"><b>${ok ? "Correct!" : `It was ${esc(c.city)}.`}</b> ${esc(c.why)}</div>`;
+  $("next").textContent = r + 1 < ROUNDS ? "Next round" : "See final score";
+  $("next").hidden = false;
+});
+let over = false;
+$("next").addEventListener("click", () => {
+  if (over) { over = false; return start(); }
+  r++;
+  if (r < ROUNDS) return round();
+  over = true;
+  $("opts").innerHTML = ""; $("ch").innerHTML = ""; $("total").textContent = "";
+  $("round").textContent = "Game over";
+  const msg = score === ROUNDS ? "Perfect! You read rainfall like a hydrologist." : score >= 4 ? "Very good. You know your monsoons." : "Good try. Play again and watch for the timing of the peak.";
+  $("fb").innerHTML = `<div class="ok"><b>You scored ${score} out of ${ROUNDS}.</b> ${msg}</div>`;
+  $("next").textContent = "Play again"; $("next").hidden = false;
+});
+start();
+}
+</script>
+</body>
+</html>

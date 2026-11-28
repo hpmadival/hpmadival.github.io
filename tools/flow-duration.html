@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow Duration and Baseflow</title>
+<meta name="description" content="Make a flow duration curve and separate baseflow (Lyne-Hollick filter) from daily streamflow data in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<nav class="top"><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap">
+  <h1>Flow Duration Curve and Baseflow Splitter</h1>
+  <p class="sub">Give it daily streamflow. It draws the flow duration curve, reports Q50, Q90 and Q95, and splits the hydrograph into quick flow and baseflow.</p>
+
+  <div class="calc">
+    <div class="panel">
+      <label for="file">Open a CSV file (date, flow) or a single column of daily flows</label>
+      <input id="file" type="file" accept=".csv,.txt">
+      <label for="data">Or paste daily flows (m³/s)</label>
+      <textarea id="data"></textarea>
+      <div class="hint" id="src">Showing made-up sample flows for three years so you can try the tool.</div>
+      <label for="al">Filter parameter alpha: <span id="alv"></span></label>
+      <input id="al" type="range" min="0.9" max="0.99" step="0.005" value="0.925">
+      <div class="hint">0.925 is the usual value for daily data. Higher values give a smoother, lower baseflow.</div>
+      <div class="btns"><button id="sample">Use sample data</button><button id="cp">Copy results as CSV</button></div>
+    </div>
+    <section class="panel result" aria-live="polite">
+      <div class="cap">Baseflow index (share of flow that is baseflow)</div>
+      <div class="big" id="bfi">0</div>
+      <div class="stats" id="stats"></div>
+      <div class="fig"><svg id="fdc" role="img" aria-label="Flow duration curve, flow against percent of time exceeded"></svg></div>
+    </section>
+  </div>
+
+  <div class="panel" style="margin-top:24px">
+    <h2>Hydrograph with baseflow</h2>
+    <div class="fig" style="min-height:320px"><svg id="hy" role="img" aria-label="Daily flow and separated baseflow over time"></svg></div>
+    <div class="legend" id="lg"></div>
+  </div>
+
+  <section class="notes">
+    <h2>How it works</h2>
+    <p><b>Flow duration curve.</b> All daily flows are sorted from largest to smallest. The flow at rank m is equalled or exceeded <code>P = m / (n + 1) × 100</code> percent of the time. Q90 is the flow exceeded 90% of the time, a common low-flow index.</p>
+    <p><b>Baseflow.</b> The Lyne and Hollick digital filter treats quick flow as the fast-changing part of the signal: <code>qf(t) = α qf(t−1) + (1 + α)/2 × (Q(t) − Q(t−1))</code>, and baseflow is <code>Q − qf</code>, kept between zero and Q. The filter runs three times (forward, backward, forward), as is common practice.</p>
+    <p class="hint">Missing days should be filled or removed first. The filter is a numerical method, not a physical model, so compare the result with recession behaviour you know for the catchment.</p>
+  </section>
+</div></main>
+<script src="../assets/common.js"></script>
+<script>
+{
+const {fmt, $, plot, legend, copy, rows, readFile} = H2O;
+let dates = [], Q = [], B = [];
+
+function sample() {
+  let seed = 7, s = 0.6, out = [];
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let d = 0; d < 365 * 3; d++) {
+    const doy = d % 365, wet = doy > 150 && doy < 290 ? 1 : doy > 290 && doy < 330 ? 0.3 : 0.03;
+    const rain = rnd() < 0.45 * wet ? rnd() ** 2 * 260 * wet : 0;
+    s = s * (wet > 0.5 ? 0.985 : 0.992) + rain * 0.012;
+    const quick = rain * 0.18 * (0.5 + rnd());
+    out.push(+(s * 12 + quick).toFixed(2));
+  }
+  for (let i = 1; i < out.length; i++) out[i] = +(0.55 * out[i] + 0.45 * out[i - 1]).toFixed(2);
+  return out;
+}
+
+function parse(text) {
+  const rs = rows(text);
+  dates = []; Q = [];
+  for (const r of rs) {
+    const v = +r[r.length - 1];
+    if (!Number.isFinite(v)) continue;
+    Q.push(Math.max(0, v)); dates.push(r.length > 1 ? r[0] : "");
+  }
+}
+
+function lyne(q, a) {
+  const pass = (x, rev) => {
+    const s = rev ? [...x].reverse() : x, b = new Array(s.length);
+    let f = 0; b[0] = s[0];
+    for (let i = 1; i < s.length; i++) {
+      f = a * f + (1 + a) / 2 * (s[i] - s[i - 1]);
+      if (f < 0) f = 0;
+      b[i] = Math.min(s[i], Math.max(0, s[i] - f));
+      if (b[i] === s[i]) f = 0; else f = s[i] - b[i];
+    }
+    return rev ? b.reverse() : b;
+  };
+  return pass(pass(pass(q, false), true), false);
+}
+
+function run() {
+  const a = +$("al").value; $("alv").textContent = a.toFixed(3);
+  if (Q.length < 30) { $("bfi").textContent = "Need 30+ days"; return; }
+  B = lyne(Q, a);
+  const sum = v => v.reduce((p, c) => p + c, 0);
+  $("bfi").textContent = fmt(sum(B) / sum(Q), 2);
+  const sorted = [...Q].sort((x, y) => y - x), n = sorted.length;
+  const qAt = p => { const r = p / 100 * (n + 1); const i = Math.min(n - 1, Math.max(0, Math.round(r) - 1)); return sorted[i]; };
+  $("stats").innerHTML = [["Days", fmt(n)], ["Mean flow (m³/s)", fmt(sum(Q) / n, 2)], ["Q10 (m³/s)", fmt(qAt(10), 2)], ["Q50 (m³/s)", fmt(qAt(50), 2)], ["Q90 (m³/s)", fmt(qAt(90), 2)], ["Q95 (m³/s)", fmt(qAt(95), 3)]]
+    .map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  const step = Math.max(1, Math.floor(n / 400));
+  const fdc = sorted.map((v, i) => [(i + 1) / (n + 1) * 100, v]).filter((p, i) => i % step === 0 || i === n - 1);
+  plot($("fdc"), {ylog: true, xmin: 0, xmax: 100, xlab: "Percent of time flow is equalled or exceeded", ylab: "Flow (m³/s)", series: [{pts: fdc.filter(p => p[1] > 0), color: "#1f78a8", width: 3}]});
+  const hs = Math.max(1, Math.floor(n / 900)), idx = Q.map((_, i) => i).filter(i => i % hs === 0);
+  plot($("hy"), {xlab: dates[0] ? `Days from ${dates[0]}` : "Day number", ylab: "Flow (m³/s)",
+    series: [{pts: idx.map(i => [i, Q[i]]), color: "#4fc1c6", width: 1.5}, {pts: idx.map(i => [i, B[i]]), color: "#a8551b", width: 2.5}]});
+  legend($("lg"), [{name: "Total flow", color: "#4fc1c6"}, {name: "Baseflow", color: "#a8551b"}]);
+}
+
+$("data").value = sample().join("\n");
+parse($("data").value);
+$("data").addEventListener("input", () => { $("src").textContent = "Using the flows you pasted."; parse($("data").value); run(); });
+readFile($("file"), t => { $("data").value = t; $("src").textContent = "Using your file."; parse(t); run(); });
+$("sample").addEventListener("click", () => { $("data").value = sample().join("\n"); $("src").textContent = "Showing made-up sample flows for three years so you can try the tool."; parse($("data").value); run(); });
+$("al").addEventListener("input", run);
+$("cp").addEventListener("click", e => copy(e.target, "Date,Flow (m3/s),Baseflow (m3/s),Quick flow (m3/s)\n" + Q.map((q, i) => `${dates[i] || i + 1},${q},${B[i].toFixed(3)},${(q - B[i]).toFixed(3)}`).join("\n")));
+run();
+}
+</script>
+</body>
+</html>

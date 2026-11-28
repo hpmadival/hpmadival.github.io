@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manning Channel Calculator</title>
+<meta name="description" content="Find normal depth, critical depth, velocity and Froude number for rectangular, trapezoidal, triangular and circular channels using Manning's equation.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<nav class="top"><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap">
+  <h1>Manning Channel Calculator</h1>
+  <p class="sub">Choose a channel shape, enter the discharge, and get the normal depth, critical depth, velocity and Froude number, with a drawing of the water in the section.</p>
+
+  <div class="calc">
+    <form class="panel" id="f">
+      <label for="sh">Channel shape</label>
+      <select id="sh"><option value="trap">Trapezoidal</option><option value="rect">Rectangular</option><option value="tri">Triangular</option><option value="circ">Circular pipe (part full)</option></select>
+      <div class="row">
+        <div id="wb"><label for="b">Bottom width b (m)</label><input id="b" type="number" min="0.01" step="0.1" value="3"></div>
+        <div id="wz"><label for="z">Side slope z (horizontal : 1 vertical)</label><input id="z" type="number" min="0" step="0.1" value="1.5"></div>
+        <div id="wd"><label for="dd">Pipe diameter D (m)</label><input id="dd" type="number" min="0.05" step="0.05" value="1.2"></div>
+      </div>
+      <label for="q">Discharge Q (m³/s)</label>
+      <input id="q" type="number" min="0" step="0.1" value="12">
+      <div class="row">
+        <div><label for="n">Manning's n</label><input id="n" type="number" min="0.008" step="0.001" value="0.025"></div>
+        <div><label for="s">Bed slope (1 in …)</label><input id="s" type="number" min="1" step="10" value="1500"></div>
+      </div>
+      <label for="np">Typical n values</label>
+      <select id="np"><option value="">Pick a lining to fill n</option><option>0.013</option><option>0.015</option><option>0.022</option><option>0.025</option><option>0.030</option><option>0.035</option><option>0.050</option></select>
+      <div class="hint">0.013 smooth concrete, 0.015 brick, 0.022 clean earth, 0.025 earth with some weeds, 0.030 natural clean stream, 0.035 stony stream, 0.050 weedy floodplain.</div>
+    </form>
+    <section class="panel result" aria-live="polite">
+      <div class="cap">Normal depth</div>
+      <div class="big" id="yn">0 <small>m</small></div>
+      <div class="stats" id="stats"></div>
+      <div class="fig" style="min-height:260px"><svg id="xs" role="img" aria-label="Cross-section of the channel with water at normal depth and a line at critical depth"></svg></div>
+      <div id="msg"></div>
+    </section>
+  </div>
+
+  <section class="notes">
+    <h2>How it works</h2>
+    <p><b>Manning's equation</b>: <code>Q = (1/n) × A × R^(2/3) × S^(1/2)</code>, where A is flow area, R = A/P is hydraulic radius, and P is wetted perimeter. The tool finds the depth that makes this equal to your Q (the normal depth) by repeated halving (bisection).</p>
+    <p><b>Critical depth</b> is where <code>Q² × T / (g × A³) = 1</code>, T being the top width. If normal depth is above critical depth the slope is mild and flow is subcritical (Froude number below 1). If it is below, the slope is steep and flow is supercritical.</p>
+    <p><b>Circular pipes</b> carry their largest flow at about 94% full, so above that the tool reports that the pipe cannot carry the flow in open-channel conditions.</p>
+  </section>
+</div></main>
+<script src="../assets/common.js"></script>
+<script>
+{
+const {fmt, $} = H2O, g = 9.81;
+const geo = (sh, y, p) => {
+  if (sh === "rect") return {A: p.b * y, P: p.b + 2 * y, T: p.b};
+  if (sh === "trap") return {A: (p.b + p.z * y) * y, P: p.b + 2 * y * Math.sqrt(1 + p.z * p.z), T: p.b + 2 * p.z * y};
+  if (sh === "tri") return {A: p.z * y * y, P: 2 * y * Math.sqrt(1 + p.z * p.z), T: 2 * p.z * y};
+  const D = p.D, th = 2 * Math.acos(1 - 2 * Math.min(y, D) / D);
+  return {A: D * D / 8 * (th - Math.sin(th)), P: D * th / 2, T: D * Math.sin(th / 2)};
+};
+const man = (sh, y, p) => { const {A, P} = geo(sh, y, p); return A / p.n * (A / P) ** (2 / 3) * Math.sqrt(p.S); };
+const bisect = (f, lo, hi) => { for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; if (f(m) > 0) hi = m; else lo = m; } return (lo + hi) / 2; };
+
+function show() {
+  const sh = $("sh").value;
+  $("wb").style.display = sh === "rect" || sh === "trap" ? "" : "none";
+  $("wz").style.display = sh === "trap" || sh === "tri" ? "" : "none";
+  $("wd").style.display = sh === "circ" ? "" : "none";
+  run();
+}
+function run() {
+  const sh = $("sh").value, p = {b: +$("b").value, z: +$("z").value, D: +$("dd").value, n: +$("n").value, S: 1 / +$("s").value};
+  const Q = +$("q").value;
+  if (!(Q > 0 && p.n > 0 && p.S > 0) || (sh !== "circ" && sh !== "tri" && !(p.b > 0)) || (sh === "tri" && !(p.z > 0)) || (sh === "circ" && !(p.D > 0))) { $("yn").textContent = "Check inputs"; return; }
+  let hi, msg = "";
+  if (sh === "circ") {
+    hi = 0.938 * p.D;
+    if (man(sh, hi, p) < Q) { $("yn").innerHTML = "Pipe too small"; $("stats").innerHTML = ""; $("msg").innerHTML = `<div class="warn">This pipe can carry at most ${fmt(man(sh, hi, p), 2)} m³/s flowing part full. Use a bigger pipe or a steeper slope.</div>`; draw(sh, p, p.D, null); return; }
+  } else { hi = 1; while (man(sh, hi, p) < Q && hi < 1e4) hi *= 2; }
+  const yn = bisect(y => man(sh, y, p) - Q, 1e-6, hi);
+  const ycTop = sh === "circ" ? 0.999 * p.D : hi * 4;
+  const crit = y => { const {A, T} = geo(sh, y, p); return 1 - Q * Q * T / (g * A ** 3); };
+  const yc = crit(ycTop) < 0 ? NaN : bisect(crit, 1e-6, ycTop);
+  const G = geo(sh, yn, p), V = Q / G.A, Fr = V / Math.sqrt(g * G.A / G.T), E = yn + V * V / (2 * g);
+  $("yn").innerHTML = `${fmt(yn, 3)} <small>m</small>`;
+  $("stats").innerHTML = [["Critical depth (m)", Number.isFinite(yc) ? fmt(yc, 3) : "Above crown"], ["Velocity (m/s)", fmt(V, 2)], ["Froude number", fmt(Fr, 2)], ["Flow area (m²)", fmt(G.A, 2)], ["Hydraulic radius (m)", fmt(G.A / G.P, 3)], ["Specific energy (m)", fmt(E, 3)]]
+    .map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  if (Math.abs(Fr - 1) < 0.1) msg = `<div class="warn">Flow is close to critical (Froude number near 1). The water surface will be wavy and unstable. Designers avoid this range.</div>`;
+  else if (Fr < 1) msg = `<div class="ok">Subcritical flow on a mild slope: deep and slow. Disturbances can travel upstream.</div>`;
+  else msg = `<div class="warn">Supercritical flow on a steep slope: shallow and fast. Expect a hydraulic jump where it meets slower water, and check for erosion.</div>`;
+  if (V > 3 && sh !== "circ") msg += `<div class="warn">Velocity above 3 m/s can scour unlined or earth channels.</div>`;
+  $("msg").innerHTML = msg;
+  draw(sh, p, yn, yc);
+}
+function draw(sh, p, yn, yc) {
+  const svg = $("xs"), W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+  const depth = sh === "circ" ? p.D : Math.max(yn, Number.isFinite(yc) ? yc : 0) * 1.35;
+  const half = sh === "circ" ? p.D / 2 : (sh === "rect" ? p.b / 2 : (p.b || 0) / 2 + (p.z || 0) * depth);
+  const sc = Math.min((W - 150) / (2 * half), (H - 40) / depth), cx = W / 2, by = H - 20;
+  const X = x => cx + x * sc, Y = y => by - y * sc;
+  const edge = y => sh === "rect" ? p.b / 2 : sh === "circ" ? Math.sqrt(Math.max(0, (p.D / 2) ** 2 - (y - p.D / 2) ** 2)) : (p.b || 0) / 2 + p.z * y;
+  const outline = []; const N = 40;
+  for (let i = N; i >= 0; i--) { const y = depth * i / N; outline.push([-edge(y), y]); }
+  for (let i = 0; i <= N; i++) { const y = depth * i / N; outline.push([edge(y), y]); }
+  const water = []; for (let i = 0; i <= N; i++) { const y = yn * i / N; water.push([-edge(y), y]); }
+  for (let i = N; i >= 0; i--) { const y = yn * i / N; water.push([edge(y), y]); }
+  const path = pts => pts.map((q, i) => (i ? "L" : "M") + X(q[0]).toFixed(1) + " " + Y(q[1]).toFixed(1)).join("");
+  let s = `<path d="${path(water)}Z" fill="#5fb7e0" opacity=".75"/><path d="${path(outline)}" fill="none" stroke="var(--contour)" stroke-width="4" stroke-linejoin="round"/>`;
+  if (yn) s += `<line x1="${X(-edge(yn)) - 6}" x2="${X(edge(yn)) + 6}" y1="${Y(yn)}" y2="${Y(yn)}" stroke="#1f78a8" stroke-width="2"/><text x="${X(edge(yn)) + 10}" y="${Y(yn) + 4}">Normal</text>`;
+  if (Number.isFinite(yc)) s += `<line x1="${X(-edge(yc))}" x2="${X(edge(yc))}" y1="${Y(yc)}" y2="${Y(yc)}" stroke="#d6127e" stroke-width="2" stroke-dasharray="6 4"/><text x="${X(-edge(yc)) - 10}" y="${Y(yc) + 4}" text-anchor="end">Critical</text>`;
+  svg.innerHTML = s;
+}
+for (const id of ["b", "z", "dd", "q", "n", "s"]) $(id).addEventListener("input", run);
+$("sh").addEventListener("change", show);
+$("np").addEventListener("change", () => { if ($("np").value) { $("n").value = $("np").value; run(); } });
+$("f").addEventListener("submit", e => e.preventDefault());
+const ro = new ResizeObserver(run); ro.observe($("xs"));
+show();
+}
+</script>
+</body>
+</html>

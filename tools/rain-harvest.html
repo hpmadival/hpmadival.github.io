@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooftop Rain Harvest</title>
+<meta name="description" content="How much rainwater can your roof collect in a year? Pick your city and roof size to find out.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<nav class="top"><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap">
+  <h1>Rooftop Rain Harvest</h1>
+  <p class="sub">How much rain could your roof catch in a normal year, and how many days of water is that for your family?</p>
+
+  <div class="calc">
+    <form class="panel" id="f">
+      <label for="city">City</label>
+      <select id="city"></select>
+      <div id="ownw" style="display:none"><label for="own">Your yearly rainfall (mm)</label><input id="own" type="number" min="0" step="10" value="1000"></div>
+      <label for="roof">Roof area (m²)</label>
+      <input id="roof" type="number" min="1" step="5" value="100">
+      <div class="hint">Measure the roof's plan area, as seen from above. A 30 × 40 ft plot is about 110 m².</div>
+      <label for="rt">Roof type</label>
+      <select id="rt"><option value="0.85">Concrete (RCC) flat roof</option><option value="0.9">Metal sheet roof</option><option value="0.75">Clay tile roof</option><option value="0.8">Cement or asbestos sheet</option></select>
+      <div class="row">
+        <div><label for="loss">First flush and filter loss (%)</label><input id="loss" type="number" min="0" max="50" step="1" value="10"></div>
+        <div><label for="ppl">People at home</label><input id="ppl" type="number" min="1" step="1" value="4"></div>
+      </div>
+      <label for="use">Water use per person (litres per day)</label>
+      <input id="use" type="number" min="1" step="5" value="135">
+      <div class="hint">135 litres per person per day is the common Indian norm for city homes.</div>
+    </form>
+    <section class="panel result" aria-live="polite">
+      <div class="cap">Rainwater you could collect in a year</div>
+      <div class="big" id="tot">0 <small>litres</small></div>
+      <div class="stats" id="stats"></div>
+      <div class="fig" style="min-height:260px"><svg id="ch" role="img" aria-label="Litres collected each month"></svg></div>
+      <div class="hint" id="src"></div>
+    </section>
+  </div>
+
+  <section class="notes">
+    <h2>How it works</h2>
+    <p>Water collected = rainfall (mm) × roof area (m²) × runoff coefficient × (1 − losses). One millimetre of rain on one square metre is one litre. The runoff coefficient is the share of rain that actually runs off the roof; the rest wets the surface, evaporates or splashes away.</p>
+    <p>The first few millimetres of each storm wash dust and leaves off the roof. Most systems throw this "first flush" away before the filter, which is what the loss value allows for.</p>
+    <p>A sensible tank size is the water from the wettest month, because you cannot store a whole year's rain in a home tank. Water that does not fit can recharge a borewell or a recharge pit.</p>
+  </section>
+</div></main>
+<script src="../assets/common.js"></script>
+<script src="../assets/rain-normals.js"></script>
+<script>
+{
+const {fmt, $, plot, esc} = H2O, N = window.RAIN_NORMALS, M = window.MONTHS;
+$("city").innerHTML = N.map((c, i) => `<option value="${i}">${esc(c.city)}, ${esc(c.state)}</option>`).join("") + `<option value="own">My own rainfall</option>`;
+$("city").value = "1";
+function run() {
+  const own = $("city").value === "own"; $("ownw").style.display = own ? "" : "none";
+  const mm = own ? null : N[+$("city").value].mm;
+  const yr = own ? +$("own").value : mm.reduce((a, b) => a + b, 0);
+  const k = +$("roof").value * +$("rt").value * (1 - +$("loss").value / 100);
+  const L = yr * k, daily = +$("ppl").value * +$("use").value;
+  $("tot").innerHTML = `${fmt(L)} <small>litres</small>`;
+  const wettest = mm ? Math.max(...mm) * k : NaN;
+  $("stats").innerHTML = [["Yearly rainfall (mm)", fmt(yr)], ["Days of family water", fmt(L / daily)], ["20-litre water cans", fmt(L / 20)], ["Suggested tank (litres)", mm ? fmt(Math.round(wettest / 500) * 500) : "Pick a city"]]
+    .map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  if (mm) plot($("ch"), {ylab: "Litres collected", bars: mm.map((v, i) => ({y: v * k, label: M[i], color: "#1f78a8"}))});
+  else $("ch").innerHTML = "";
+  $("src").textContent = mm ? "Monthly rainfall values are rounded long-term averages, good for a rough estimate. For design, use the IMD station normals for your area." : "Monthly chart is shown when you pick a city.";
+}
+for (const el of document.querySelectorAll("input,select")) el.addEventListener("input", run);
+$("f").addEventListener("submit", e => e.preventDefault());
+run();
+}
+</script>
+</body>
+</html>

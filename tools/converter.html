@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydrology Unit Converter</title>
+<meta name="description" content="Convert discharge to runoff depth over a catchment, and convert between m³, MCM, TMC, hectare-metre, cusec, cumec and MLD.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<style>
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:20px}
+.out{display:grid;gap:4px;margin-top:14px}
+.out div{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;background:var(--sea);border-radius:8px}
+.out b{white-space:nowrap}
+.out .hit{outline:2px solid var(--river)}
+</style>
+</head>
+<body>
+<nav class="top"><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap">
+  <h1>Hydrology Unit Converter</h1>
+  <p class="sub">The conversions you look up again and again: flow to runoff depth, rain depth to volume, and the many units used for reservoirs and canals in India.</p>
+
+  <div class="cards">
+    <section class="panel">
+      <h2>Flow to runoff depth</h2>
+      <div class="row">
+        <div><label for="fq">Average flow (m³/s)</label><input id="fq" type="number" min="0" step="0.1" value="25"></div>
+        <div><label for="fa">Catchment area (km²)</label><input id="fa" type="number" min="0.01" step="1" value="1200"></div>
+      </div>
+      <div class="out" id="fo"></div>
+      <div class="hint">Depth (mm/day) = flow × 86.4 / area. This is how you compare flow with rainfall in the same unit.</div>
+    </section>
+
+    <section class="panel">
+      <h2>Rain depth to water volume</h2>
+      <div class="row">
+        <div><label for="rd">Rain depth (mm)</label><input id="rd" type="number" min="0" step="1" value="50"></div>
+        <div><label for="ra">Area</label><input id="ra" type="number" min="0" step="1" value="10"></div>
+        <div><label for="ru">Area unit</label><select id="ru"><option value="1e6">km²</option><option value="1e4">hectare</option><option value="4046.86">acre</option><option value="1">m²</option></select></div>
+      </div>
+      <div class="out" id="ro"></div>
+      <div class="hint">1 mm of rain on 1 m² is exactly 1 litre.</div>
+    </section>
+
+    <section class="panel">
+      <h2>Volume</h2>
+      <div class="row">
+        <div><label for="vv">Value</label><input id="vv" type="number" min="0" step="any" value="1"></div>
+        <div><label for="vu">Unit</label><select id="vu"></select></div>
+      </div>
+      <div class="out" id="vo"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Discharge</h2>
+      <div class="row">
+        <div><label for="qv">Value</label><input id="qv" type="number" min="0" step="any" value="1"></div>
+        <div><label for="qu">Unit</label><select id="qu"></select></div>
+      </div>
+      <div class="out" id="qo"></div>
+    </section>
+  </div>
+</div></main>
+<script src="../assets/common.js"></script>
+<script>
+{
+const {fmt, $, esc} = H2O;
+const VOL = [["Cubic metre (m³)", 1], ["Litre", 0.001], ["Million cubic metres (MCM)", 1e6], ["TMC (thousand million cubic feet)", 28316846.6], ["Hectare-metre", 1e4], ["Acre-foot", 1233.48], ["Million litres (ML)", 1000], ["Cubic foot", 0.0283168]];
+const DIS = [["Cumec (m³/s)", 1], ["Cusec (ft³/s)", 0.0283168], ["Litres per second", 0.001], ["Million litres per day (MLD)", 1e6 * 0.001 / 86400], ["m³ per day", 1 / 86400], ["m³ per hour", 1 / 3600], ["TMC per year", 28316846.6 / (365.25 * 86400)]];
+const nice = v => v === 0 ? "0" : Math.abs(v) >= 1e6 || Math.abs(v) < 1e-3 ? v.toExponential(3).replace("e+", " × 10^").replace("e-", " × 10^-") : fmt(v, Math.abs(v) < 1 ? 5 : Math.abs(v) < 100 ? 3 : 1);
+const fill = (sel, list) => sel.innerHTML = list.map((u, i) => `<option value="${i}">${esc(u[0])}</option>`).join("");
+const list = (el, items, hit) => el.innerHTML = items.map(([l, v], i) => `<div class="${i === hit ? "hit" : ""}"><span>${esc(l)}</span><b>${nice(v)}</b></div>`).join("");
+fill($("vu"), VOL); fill($("qu"), DIS);
+
+function run() {
+  const q = +$("fq").value, a = +$("fa").value;
+  const mmd = a > 0 ? q * 86.4 / a : NaN;
+  list($("fo"), [["mm per day", mmd], ["mm per month (30.4 days)", mmd * 30.44], ["mm per year", mmd * 365.25], ["Yearly volume (MCM)", q * 365.25 * 86400 / 1e6], ["Yearly volume (TMC)", q * 365.25 * 86400 / 28316846.6]]);
+  const m3 = +$("rd").value / 1000 * +$("ra").value * +$("ru").value;
+  list($("ro"), [["Cubic metres", m3], ["Litres", m3 * 1000], ["MCM", m3 / 1e6], ["TMC", m3 / 28316846.6], ["Hectare-metre", m3 / 1e4]]);
+  const vi = +$("vu").value, vb = +$("vv").value * VOL[vi][1];
+  list($("vo"), VOL.map(u => [u[0], vb / u[1]]), vi);
+  const qi = +$("qu").value, qb = +$("qv").value * DIS[qi][1];
+  list($("qo"), DIS.map(u => [u[0], qb / u[1]]), qi);
+}
+for (const el of document.querySelectorAll("input,select")) el.addEventListener("input", run);
+run();
+}
+</script>
+</body>
+</html>

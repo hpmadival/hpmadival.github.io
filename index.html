@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydro Tools</title>
+<meta name="description" content="Free, fast tools for hydrology and water resources students and researchers in India: IMD data, CAMELS-IND, SWAT inputs, runoff calculators.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a field hydrologist's survey sheet, calm and useful
+   IDEA: the site behaves like a catchment map; each app is a gauge station on the river
+   PICTURE: a drawn catchment with streams draining to an outlet, numbered gauges = apps
+   COLOUR and TYPE: sea blue, land paper, contour brown, gauge red; Overpass
+   LAYOUT: map hero with legend, app cards as station records, notes, footer */
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e6eef0);--soft:light-dark(#4b5d66,#9fb4bb);
+--sea:light-dark(#bfe3ee,#123544);--land:light-dark(#f3f1e2,#152a33);--contour:light-dark(#a8551b,#d08a55);
+--river:light-dark(#1f78a8,#5fb7e0);--gauge:#d6127e;--card:light-dark(#ffffff,#132630);--line:light-dark(#dcd8c4,#24404c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--river)}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+nav{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;justify-content:space-between;padding:14px max(5vw,16px);border-bottom:1px solid var(--line)}
+nav b{font-weight:800;font-size:19px}
+nav .links{display:flex;flex-wrap:wrap;gap:4px 18px}
+nav .links a{color:var(--ink);text-decoration:none;padding:10px 0}
+nav .links a:hover{color:var(--river)}
+.hero{background:var(--sea)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.05;font-weight:800;margin:0 0 14px;text-wrap:balance}
+h2{font-size:clamp(26px,3vw,34px);line-height:1.1;font-weight:800;margin:0 0 8px;text-wrap:balance}
+.lead{font-size:17px;max-width:60ch;margin:0 0 18px}
+.legend{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.legend li{display:flex;gap:10px;align-items:baseline}
+.legend .n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--gauge);color:#fff;font-weight:800;font-size:13px;display:grid;place-items:center;transform:translateY(5px)}
+.map{width:100%;height:auto;display:block}
+.map .land{fill:var(--land);stroke:var(--contour);stroke-width:2.5;stroke-dasharray:7 5}
+.map .contour{fill:none;stroke:var(--contour);stroke-width:1;opacity:.35}
+.map .riv{fill:none;stroke:var(--river);stroke-linecap:round;stroke-linejoin:round}
+.map .g circle{fill:var(--gauge);stroke:#fff;stroke-width:3}
+.map .g text{fill:#fff;font:800 15px Overpass,sans-serif;text-anchor:middle;dominant-baseline:central}
+.map .out{fill:var(--ink);font:600 14px Overpass,sans-serif}
+.flow{stroke-dasharray:4 14;animation:flow 2.4s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-36}}
+@media(prefers-reduced-motion:reduce){.flow{animation:none}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:18px;margin-top:22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:10px}
+.card h3{margin:0;font-size:21px;line-height:1.2;font-weight:800;display:flex;gap:10px;align-items:center}
+.card h3 .n{flex:none;width:28px;height:28px;border-radius:50%;background:var(--gauge);color:#fff;font-size:14px;display:grid;place-items:center}
+.card p{margin:0;color:var(--soft)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:13px;padding:2px 10px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
+.tag.live{background:#1f8a5b;color:#fff;border-color:#1f8a5b}
+.tag.building{background:var(--contour);color:#fff;border-color:var(--contour)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;padding-top:6px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;font-weight:600;text-decoration:none;border:1.5px solid var(--river);color:var(--river)}
+.btn.main{background:var(--river);color:#fff}
+.btn.off{border-color:var(--line);color:var(--soft);background:transparent;cursor:default}
+.btn:focus-visible{outline:3px solid var(--gauge);outline-offset:2px}
+.note{background:var(--land);border-left:4px solid var(--river);padding:14px 18px;border-radius:8px;margin-top:22px;max-width:75ch}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px}
+.grp{font-size:18px;margin:26px 0 0;color:var(--soft)}
+.tgrid{margin-top:12px}
+a.card.tool{text-decoration:none;color:var(--ink);transition:border-color .15s,transform .15s}
+a.card.tool:hover{border-color:var(--river);transform:translateY(-2px)}
+a.card.tool h3{font-size:19px}
+.go{margin-top:auto;color:var(--river);font-weight:600}
+.labband{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:32px;align-items:center}
+.explist{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.explist li{background:var(--sea);border-radius:10px;padding:12px 16px;display:flex;flex-direction:column}
+.explist a{font-weight:800;color:var(--ink);text-decoration:none;font-size:17px}
+.explist span{color:var(--soft);font-size:14px}
+@media(max-width:760px){.labband{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){a.card.tool{transition:none}a.card.tool:hover{transform:none}}
+footer{border-top:1px solid var(--line);color:var(--soft);font-size:14px}
+@media(max-width:760px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.hero .pic{order:-1}}
+</style>
+</head>
+<body>
+<nav>
+  <b>Hydro Tools</b>
+  <div class="links"><a href="#apps">Apps</a><a href="#tools-sec">Quick tools</a><a href="#lab">Virtual lab</a><a href="#about">About</a><a href="https://github.com/hpmadival">GitHub</a></div>
+</nav>
+
+<header class="band hero">
+  <div class="wrap">
+    <div>
+      <h1>Free, fast tools for hydrology and water resources work in India</h1>
+      <p class="lead">Web apps that save students and researchers hours: pull IMD weather data, explore CAMELS-IND catchments and prepare SWAT inputs. Plus ten quick tools and a virtual hydraulics lab. No installation needed.</p>
+      <ul class="legend" id="legend"></ul>
+    </div>
+    <div class="pic">
+      <svg class="map" viewBox="0 0 560 440" role="img" aria-label="Drawing of a river catchment with five numbered gauge stations, one for each app">
+        <path class="land" d="M70 120 C90 50 200 20 290 34 C390 48 480 70 505 150 C528 225 488 300 430 350 C380 392 330 420 300 418 C240 414 170 380 120 330 C70 280 45 190 70 120Z"/>
+        <path class="contour" d="M120 140 C140 90 220 70 290 80 C370 92 440 115 455 170 C470 230 430 290 380 325 C330 360 250 360 190 320 C140 285 105 200 120 140Z"/>
+        <path class="contour" d="M175 160 C190 125 245 112 295 120 C350 130 395 150 400 190 C405 235 370 275 325 290 C280 305 230 290 200 255 C175 225 165 190 175 160Z"/>
+        <g class="riv">
+          <path stroke-width="7" d="M300 418 C305 370 290 330 300 290 C310 245 285 200 270 160 C258 125 230 95 200 70"/>
+          <path stroke-width="4.5" d="M300 290 C340 260 390 240 430 200 C455 175 470 150 478 128"/>
+          <path stroke-width="4" d="M285 210 C250 205 200 215 160 200 C130 190 110 170 100 150"/>
+          <path stroke-width="3" d="M430 200 C420 160 400 120 380 80"/>
+          <path stroke-width="3" d="M300 350 C340 350 380 330 420 310"/>
+          <path stroke-width="3" d="M300 340 C260 340 210 330 170 310"/>
+        </g>
+        <path class="riv flow" stroke="#fff" stroke-width="2" d="M200 70 C230 95 258 125 270 160 C285 200 310 245 300 290 C290 330 305 370 300 418"/>
+        <g class="g" id="gauges"></g>
+        <text class="out" x="316" y="412">Outlet</text>
+      </svg>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="band" id="apps">
+    <div class="wrap">
+      <h2>Apps</h2>
+      <p class="lead" style="color:var(--soft)">Each gauge on the map is one app. Live apps open in a new tab.</p>
+      <div class="grid" id="cards"></div>
+      <p class="note"><b>If an app shows a "waking up" screen:</b> it is hosted on a free server that rests when nobody uses it. Wait about 30 seconds and it will open. A small robot visits the apps every few hours so this rarely happens.</p>
+    </div>
+  </section>
+
+  <section class="band" id="tools-sec" style="background:var(--land)">
+    <div class="wrap">
+      <h2>Quick tools</h2>
+      <p class="lead" style="color:var(--soft)">These run inside your browser, so they open instantly, never sleep, and your data never leaves your computer.</p>
+      <div id="tools"></div>
+    </div>
+  </section>
+
+  <section class="band" id="lab">
+    <div class="wrap labband">
+      <div>
+        <h2>Virtual Hydraulics Lab</h2>
+        <p class="lead">Five classic lab experiments you can run on screen: Reynolds apparatus, flow over notches, venturimeter, hydraulic jump and Darcy permeameter. Move the sliders, watch the apparatus respond, and record readings in an observation table you can copy into Excel.</p>
+        <div class="btns"><a class="btn main" href="tools/virtual-lab.html">Open the lab</a></div>
+      </div>
+      <ul class="explist">
+        <li><a href="tools/virtual-lab.html#reynolds">Reynolds apparatus</a><span>Laminar to turbulent flow</span></li>
+        <li><a href="tools/virtual-lab.html#notch">Flow over notches</a><span>Rectangular and V-notch discharge</span></li>
+        <li><a href="tools/virtual-lab.html#venturi">Venturimeter</a><span>Discharge from a manometer reading</span></li>
+        <li><a href="tools/virtual-lab.html#jump">Hydraulic jump</a><span>Sequent depth and energy loss</span></li>
+        <li><a href="tools/virtual-lab.html#darcy">Darcy permeameter</a><span>Permeability of soil samples</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band" id="about" style="background:var(--land)">
+    <div class="wrap cols">
+      <div>
+        <h2>About</h2>
+        <p>Made by Harshit Prakash Madival, M.Tech student in Water Resources Engineering and Management, Department of Water Resources and Ocean Engineering, NITK Surathkal.</p>
+        <p>The aim is simple: give hydrology students and researchers light tools that just work, using free and open data.</p>
+      </div>
+      <div>
+        <h2>Using these tools in your work</h2>
+        <p>The tools are free to use. If one helps your thesis or paper, please cite it. Each app with a DOI shows a "Cite" button. Always check the data against its original source before you rely on it.</p>
+        <p>Found a bug or have an idea? Open an issue on <a href="https://github.com/hpmadival">GitHub</a>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="band"><div class="wrap">Hydro Tools. Built with open data from IMD, CAMELS-IND, NASA POWER and others.</div></footer>
+
+<script>
+{
+/* ===== EDIT YOUR APPS HERE =====
+   status: "live", "building" or "soon"
+   url: paste the app's web link between the quotes. Leave it empty "" if it is not ready yet.
+   x and y: where the gauge dot sits on the map (you can leave these as they are). */
+const apps = [
+  {name:"IMD Data Puller", status:"live", kind:"Streamlit app",
+   text:"Download IMD gridded rainfall and temperature for a point, an area or your own shapefile, ready for analysis.",
+   url:"https://imd-data-puller-app.streamlit.app/", code:"https://github.com/hpmadival/imd-data-puller", cite:"https://doi.org/10.5281/zenodo.24352511", x:200, y:70},
+  {name:"CAMELS-IND Explorer", status:"live", kind:"Streamlit app",
+   text:"Browse the CAMELS-IND catchments on a map and plot their streamflow, weather and catchment attributes.",
+   url:"https://camels-ind-explorer.streamlit.app/", code:"", cite:"", x:478, y:128},
+  {name:"SWAT Saathi", status:"live", kind:"Streamlit app",
+   text:"Prepare SWAT 2012 and SWAT+ inputs for India: weather files, DEM, land use, soil and catchment delineation, step by step.",
+   url:"https://swat-saathi.streamlit.app/", code:"", cite:"", x:100, y:150},
+  {name:"Know Your Catchment", status:"live", kind:"Streamlit app",
+   text:"Pick or upload a catchment and get its hydrology, weather, land use, soil, dams and crops in one place.",
+   url:"https://know-your-catchment.streamlit.app/", code:"", cite:"", x:170, y:310},
+  {name:"HEC-HMS Input Builder", status:"building", kind:"Colab notebook",
+   text:"Build a ready HEC-HMS input folder from open data, without the manual file work.",
+   url:"", code:"", cite:"", x:420, y:310}
+];
+
+/* Quick tools run inside the visitor's browser, so they open instantly and never sleep. */
+const tools = [
+  {name:"Return Period and IDF", group:"Analysis", text:"Fit Gumbel and GEV to annual maximum rainfall, get 2 to 100 year values and IDF curves.", url:"tools/return-period.html"},
+  {name:"Flow Duration and Baseflow", group:"Analysis", text:"Flow duration curve, Q50, Q90, Q95 and Lyne-Hollick baseflow separation from daily flows.", url:"tools/flow-duration.html"},
+  {name:"Unit Hydrograph Builder", group:"Analysis", text:"SCS synthetic unit hydrograph from area, stream length, slope and curve number.", url:"tools/unit-hydrograph.html"},
+  {name:"Quick Runoff Calculator", group:"Analysis", text:"SCS Curve Number runoff from a storm, with land use and soil group presets.", url:"tools/runoff.html"},
+  {name:"Manning Channel Calculator", group:"Analysis", text:"Normal and critical depth, velocity and Froude number for four channel shapes.", url:"tools/channel.html"},
+  {name:"Hydrology Unit Converter", group:"Analysis", text:"Flow to runoff depth, rain to volume, and MCM, TMC, cusec, cumec and MLD conversions.", url:"tools/converter.html"},
+  {name:"Rooftop Rain Harvest", group:"Fun", text:"How much rain can your roof catch in a year, and how many days of water is that?", url:"tools/rain-harvest.html"},
+  {name:"Guess the Monsoon", group:"Fun", text:"Look at a city's monthly rainfall pattern and guess which Indian city it is.", url:"tools/guess-monsoon.html"},
+  {name:"Hydrology Quiz for GATE", group:"Fun", text:"Practice questions on hydrology, open channels and groundwater, with explanations.", url:"tools/gate-quiz.html"},
+  {name:"Dam Explorer", group:"Fun", text:"Major dams and barrages of India on a map. Add your own GeoJSON layers too.", url:"tools/dam-explorer.html"}
+];
+/* ===== END OF EDIT AREA ===== */
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const label = {live:"Live", building:"Being built", soon:"Coming soon"};
+
+document.getElementById("gauges").innerHTML = apps.map((a,i) =>
+  `<circle cx="${a.x}" cy="${a.y}" r="15"/><text x="${a.x}" y="${a.y+1}">${i+1}</text>`).join("");
+
+document.getElementById("legend").innerHTML = apps.map((a,i) =>
+  `<li><span class="n">${i+1}</span><span><b>${esc(a.name)}</b>, ${esc(label[a.status].toLowerCase())}</span></li>`).join("");
+
+document.getElementById("cards").innerHTML = apps.map((a,i) => {
+  const ext = /^https?:/.test(a.url);
+  const open = a.url
+    ? `<a class="btn main" href="${esc(a.url)}"${ext ? ' target="_blank" rel="noopener"' : ''}>Open app</a>`
+    : `<span class="btn off">${a.status === "live" ? "Link coming soon" : label[a.status]}</span>`;
+  const code = a.code ? `<a class="btn" href="${esc(a.code)}" target="_blank" rel="noopener">Code</a>` : "";
+  const cite = a.cite ? `<a class="btn" href="${esc(a.cite)}" target="_blank" rel="noopener">Cite</a>` : "";
+  return `<article class="card">
+    <h3><span class="n">${i+1}</span>${esc(a.name)}</h3>
+    <div class="tags"><span class="tag ${a.status}">${label[a.status]}</span><span class="tag">${esc(a.kind)}</span></div>
+    <p>${esc(a.text)}</p>
+    <div class="btns">${open}${code}${cite}</div>
+  </article>`;
+}).join("");
+
+document.getElementById("tools").innerHTML = ["Analysis", "Fun"].map(gp =>
+  `<h3 class="grp">${gp === "Fun" ? "For fun and learning" : "For analysis"}</h3><div class="grid tgrid">` +
+  tools.filter(t => t.group === gp).map(t => `<a class="card tool" href="${esc(t.url)}"><h3>${esc(t.name)}</h3><p>${esc(t.text)}</p><span class="go">Open tool →</span></a>`).join("") + `</div>`).join("");
+}
+</script>
+</body>
+</html>

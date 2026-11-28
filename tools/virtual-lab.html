@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual Hydraulics Lab</title>
+<meta name="description" content="Five classic fluid mechanics and hydraulics lab experiments, simulated: Reynolds apparatus, notches, venturimeter, hydraulic jump and Darcy permeameter.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+<style>
+.lab{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:24px;align-items:start}
+.rig{position:relative;height:clamp(260px,38vw,380px);background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.rig canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctl label{display:flex;justify-content:space-between;gap:10px}
+.ctl label b{white-space:nowrap;color:var(--river)}
+.aim{background:var(--land);border-radius:10px;padding:12px 16px;margin-bottom:16px}
+@media(max-width:860px){.lab{grid-template-columns:minmax(0,1fr)}.lab .ctl{order:2}}
+</style>
+</head>
+<body>
+<nav class="top"><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap">
+  <h1>Virtual Hydraulics Lab</h1>
+  <p class="sub">Five classic lab experiments you can run on screen. Move the sliders, watch the apparatus respond, and record readings in an observation table, just like in the lab.</p>
+  <div class="tabs" id="tabs"></div>
+
+  <div class="aim" id="aim"></div>
+  <div class="lab">
+    <div class="panel ctl" id="ctl"></div>
+    <div>
+      <div class="rig"><canvas id="cv" role="img" aria-label="Animated drawing of the lab apparatus"></canvas></div>
+      <div class="panel result" style="margin-top:16px" aria-live="polite">
+        <div class="cap" id="mainl"></div>
+        <div class="big" id="mainv"></div>
+        <div class="stats" id="stats"></div>
+        <div id="verdict"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:24px">
+    <h2>Observation table</h2>
+    <p class="hint" style="margin-top:0">Click "Record reading" after each setting. Take five or more readings, then copy the table into Excel for your lab record.</p>
+    <div class="scroll"><table id="obs"></table></div>
+    <div class="btns"><button class="main" id="rec">Record reading</button><button id="cp">Copy table</button><button id="clr">Clear table</button></div>
+  </div>
+
+  <section class="notes" id="theory"></section>
+</div></main>
+<script src="../assets/common.js"></script>
+<script>
+{
+const {fmt, $, esc, copy} = H2O, g = 9.81;
+const nu = T => 1.792e-6 / (1 + 0.0337 * T + 0.000221 * T * T);
+
+const EXP = [
+ {id: "reynolds", name: "Reynolds apparatus",
+  aim: "Aim: see how flow changes from laminar to turbulent in a pipe, and find the Reynolds number at which it happens.",
+  inputs: [["d", "Pipe diameter", "mm", 5, 50, 1, 20], ["v", "Mean velocity", "m/s", 0.01, 0.8, 0.005, 0.08], ["T", "Water temperature", "°C", 10, 40, 1, 27]],
+  calc(v) {
+    const n = nu(v.T), Re = v.v * v.d / 1000 / n;
+    const reg = Re < 2000 ? "Laminar" : Re < 4000 ? "Transitional" : "Turbulent";
+    const f = Re < 2000 ? 64 / Re : 0.316 * Re ** -0.25;
+    return {main: ["Reynolds number", fmt(Re)], stats: [["Flow type", reg], ["Kinematic viscosity (m²/s)", (n * 1e6).toFixed(3) + " × 10⁻⁶"], ["Discharge (L/min)", fmt(v.v * Math.PI * (v.d / 1000) ** 2 / 4 * 60000, 2)], ["Friction factor f", fmt(f, 4)]],
+      verdict: Re < 2000 ? ["ok", "The dye stays as a thin straight thread. Layers of water slide over each other without mixing."] : Re < 4000 ? ["warn", "The dye thread starts to wave and break up now and then. Flow switches between laminar and turbulent."] : ["warn", "The dye mixes across the whole pipe almost at once. Eddies carry it in all directions."], Re, reg};
+  },
+  theory: `<h2>Theory</h2><p>Reynolds number <code>Re = V D / ν</code> compares inertia forces with viscous forces. V is mean velocity, D is pipe diameter and ν is kinematic viscosity, which falls as water gets warmer.</p><p>In pipes, flow is usually laminar below Re ≈ 2000, transitional between 2000 and 4000, and turbulent above 4000. Friction factor is <code>f = 64/Re</code> for laminar flow and about <code>0.316 Re^(−0.25)</code> (Blasius) for smooth turbulent pipes up to Re ≈ 10⁵.</p>`,
+  draw(c, W, H, v, r, t, P) {
+    const y0 = H * 0.5, ph = Math.max(10, Math.min(H * 0.32, v.d * 2.2)), x0 = W * 0.12, x1 = W * 0.95;
+    c.fillStyle = P.water; c.fillRect(x0, y0 - ph / 2, x1 - x0, ph);
+    c.strokeStyle = P.metal; c.lineWidth = 3; c.strokeRect(x0, y0 - ph / 2, x1 - x0, ph);
+    c.fillStyle = P.water; c.fillRect(W * 0.02, y0 - H * 0.35, x0 - W * 0.02, H * 0.6); c.strokeRect(W * 0.02, y0 - H * 0.35, x0 - W * 0.02, H * 0.6);
+    c.fillStyle = P.dye; c.fillRect(W * 0.06, y0 - H * 0.42, 4, H * 0.42);
+    const speed = 60 + v.v * 500, turb = r.Re < 2000 ? 0 : r.Re < 4000 ? (r.Re - 2000) / 2000 : 1;
+    for (let i = 0; i < 260; i++) {
+      const s = (i / 260 * (x1 - x0) + t * speed) % (x1 - x0), x = x0 + s, fr = s / (x1 - x0);
+      let dy = 0, a = 1;
+      if (r.Re >= 2000) {
+        const onset = r.Re < 4000 ? 0.55 - turb * 0.35 : 0.08;
+        if (fr > onset) {
+          const k = Math.min(1, (fr - onset) * 4);
+          const wave = Math.sin(fr * 40 + t * 6) * 0.25 + Math.sin(i * 12.9898) * 0.5 * turb + Math.sin(i * 78.233 + t * 9) * 0.25 * turb;
+          dy = wave * k * ph * 0.45 * (0.4 + turb); a = 1 - 0.6 * k * turb;
+        }
+      }
+      c.globalAlpha = a; c.fillStyle = P.dye; c.beginPath(); c.arc(x, y0 + Math.max(-ph / 2 + 2, Math.min(ph / 2 - 2, dy)), 2.2, 0, 7); c.fill();
+    }
+    c.globalAlpha = 1; c.fillStyle = P.ink; c.font = "600 14px Overpass, system-ui, sans-serif"; c.fillText(r.reg + " flow", x0, y0 + ph / 2 + 24);
+  }},
+
+ {id: "notch", name: "Flow over notches",
+  aim: "Aim: find the discharge over a rectangular or V-notch for different heads, and see how discharge depends on head.",
+  inputs: [["type", "Notch type", "", ["Rectangular", "V-notch"], null, null, "V-notch"], ["H", "Head over crest", "cm", 1, 25, 0.5, 8], ["L", "Crest length (rectangular)", "cm", 5, 40, 1, 15], ["th", "Notch angle (V-notch)", "°", 30, 120, 5, 90], ["cd", "Coefficient of discharge", "", 0.55, 0.7, 0.01, 0.6]],
+  calc(v) {
+    const H = v.H / 100, rect = v.type === "Rectangular";
+    const Q = rect ? 2 / 3 * v.cd * Math.sqrt(2 * g) * (v.L / 100) * H ** 1.5 : 8 / 15 * v.cd * Math.sqrt(2 * g) * Math.tan(v.th / 2 * Math.PI / 180) * H ** 2.5;
+    const Ls = Q * 1000;
+    return {main: ["Discharge", `${fmt(Ls, 3)} <small>L/s</small>`], stats: [["Head (m)", fmt(H, 3)], ["Q (m³/s)", Q.toExponential(3)], ["Time to fill 20 L tank (s)", fmt(20 / Ls, 1)], ["Exponent of H", rect ? "1.5" : "2.5"]],
+      verdict: ["ok", rect ? "For a rectangular notch Q grows with H to the power 1.5. A log–log plot of Q against H from your readings should be a straight line with slope 1.5." : "For a V-notch Q grows with H to the power 2.5, so it measures small flows very precisely. A log–log plot of your readings should have slope 2.5."], Ls, rect};
+  },
+  theory: `<h2>Theory</h2><p>Rectangular notch: <code>Q = (2/3) Cd √(2g) L H^(3/2)</code>. V-notch: <code>Q = (8/15) Cd √(2g) tan(θ/2) H^(5/2)</code>. H is the head above the crest, measured well upstream with a hook gauge.</p><p>In the lab, the actual discharge is found by timing how long it takes to collect a known volume in the measuring tank, and <code>Cd = Q actual / Q theoretical</code>. Typical values are about 0.6 for sharp-crested notches.</p>`,
+  draw(c, W, H, v, r, t, P) {
+    const bw = W * 0.7, bx = (W - bw) / 2, by = H * 0.15, bh = H * 0.72, crest = by + bh * 0.62;
+    const sc = (bh * 0.55) / 30, hpx = v.H * sc, cx = W / 2;
+    c.fillStyle = P.water; c.fillRect(bx, crest - hpx, bw, bh * 0.38 + hpx);
+    c.fillStyle = P.metal;
+    const poly = r.rect ? (() => { const hw = v.L * sc / 2; return [[cx - hw, by], [cx - hw, crest], [cx + hw, crest], [cx + hw, by]]; })()
+      : (() => { const s = Math.tan(v.th / 2 * Math.PI / 180) * (crest - by); return [[cx - s, by], [cx, crest], [cx + s, by]]; })();
+    c.beginPath(); c.moveTo(bx, by); for (const p of poly) c.lineTo(p[0], p[1]); c.lineTo(bx + bw, by); c.lineTo(bx + bw, by + bh); c.lineTo(bx, by + bh); c.closePath();
+    c.globalAlpha = 0.9; c.fill(); c.globalAlpha = 1;
+    c.save(); c.beginPath(); for (const [i, p] of poly.entries()) i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); c.closePath(); c.clip();
+    c.fillStyle = P.water; c.fillRect(bx, crest - hpx, bw, hpx);
+    c.strokeStyle = P.foam; c.lineWidth = 2;
+    for (let i = 0; i < 12; i++) { const y = crest - hpx + ((i * 9 + t * 60) % Math.max(4, hpx)); c.beginPath(); c.moveTo(bx, y); c.lineTo(bx + bw, y); c.stroke(); }
+    c.restore();
+    c.strokeStyle = P.dye; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(bx - 10, crest - hpx); c.lineTo(bx + bw + 10, crest - hpx); c.stroke(); c.setLineDash([]);
+    c.fillStyle = P.ink; c.font = "600 14px Overpass, system-ui, sans-serif"; c.fillText(`Water level, H = ${fmt(v.H, 1)} cm`, bx, crest - hpx - 8);
+    c.fillText(r.rect ? "Rectangular notch (front view)" : "V-notch (front view)", bx, H - 8);
+  }},
+
+ {id: "venturi", name: "Venturimeter",
+  aim: "Aim: measure discharge through a pipe with a venturimeter and a mercury manometer.",
+  inputs: [["d1", "Inlet diameter", "mm", 25, 150, 5, 50], ["beta", "Throat to inlet diameter ratio", "", 0.3, 0.8, 0.01, 0.5], ["x", "Manometer reading (mercury)", "cm", 0.5, 30, 0.5, 6], ["cd", "Coefficient of discharge", "", 0.94, 0.99, 0.01, 0.97]],
+  calc(v) {
+    const d1 = v.d1 / 1000, d2 = d1 * v.beta, a1 = Math.PI * d1 * d1 / 4, a2 = Math.PI * d2 * d2 / 4;
+    const h = v.x / 100 * (13.6 - 1), Q = v.cd * a1 * a2 * Math.sqrt(2 * g * h) / Math.sqrt(a1 * a1 - a2 * a2);
+    return {main: ["Discharge", `${fmt(Q * 1000, 2)} <small>L/s</small>`], stats: [["Head difference (m of water)", fmt(h, 3)], ["Throat diameter (mm)", fmt(d2 * 1000, 1)], ["Inlet velocity (m/s)", fmt(Q / a1, 2)], ["Throat velocity (m/s)", fmt(Q / a2, 2)]],
+      verdict: ["ok", "Water speeds up in the narrow throat, so its pressure drops. The mercury column shows that pressure drop, and Bernoulli's equation turns it into discharge."], v1: Q / a1, v2: Q / a2};
+  },
+  theory: `<h2>Theory</h2><p>Between the inlet and the throat, Bernoulli's equation and continuity give <code>Q = Cd a1 a2 √(2gh) / √(a1² − a2²)</code>.</p><p>With a mercury manometer showing deflection x, the head difference in metres of water is <code>h = x (Sm/Sw − 1) = 12.6 x</code>. Cd for a venturimeter is high, about 0.95 to 0.99, because the gentle cone recovers most of the energy.</p>`,
+  draw(c, W, H, v, r, t, P) {
+    const y0 = H * 0.36, R1 = Math.min(H * 0.16, 14 + v.d1 * 0.25), R2 = R1 * v.beta, x0 = W * 0.04, x1 = W * 0.96;
+    const xa = W * 0.3, xb = W * 0.42, xc = W * 0.5, xd = W * 0.78;
+    const rad = x => x < xa ? R1 : x < xb ? R1 + (R2 - R1) * (x - xa) / (xb - xa) : x < xc ? R2 : x < xd ? R2 + (R1 - R2) * (x - xc) / (xd - xc) : R1;
+    c.fillStyle = P.water; c.beginPath(); c.moveTo(x0, y0 - R1);
+    for (let x = x0; x <= x1; x += 4) c.lineTo(x, y0 - rad(x));
+    for (let x = x1; x >= x0; x -= 4) c.lineTo(x, y0 + rad(x));
+    c.closePath(); c.fill(); c.strokeStyle = P.metal; c.lineWidth = 3; c.stroke();
+    c.fillStyle = P.foam;
+    for (let i = 0; i < 40; i++) {
+      const lane = (i % 5 - 2) / 2.5, base = ((i * 37) % 100) / 100;
+      let x = x0 + ((base * (x1 - x0) + t * 80 * (1 + 0 * lane)) % (x1 - x0));
+      const sp = R1 * R1 / (rad(x) ** 2); x = x0 + ((base * (x1 - x0) + t * 70 * Math.sqrt(sp)) % (x1 - x0));
+      c.beginPath(); c.arc(x, y0 + lane * rad(x) * 0.8, 2, 0, 7); c.fill();
+    }
+    const ma = W * 0.2, mb = (xb + xc) / 2, top = y0 + R1, bot = H * 0.92, dx = Math.min(bot - top - 30, v.x * 4);
+    c.strokeStyle = P.metal; c.lineWidth = 2;
+    for (const x of [ma, mb]) { c.beginPath(); c.moveTo(x, y0 + rad(x)); c.lineTo(x, bot); c.stroke(); }
+    c.beginPath(); c.moveTo(ma, bot); c.lineTo(mb, bot); c.stroke();
+    c.fillStyle = P.mercury; const mid = bot - 40;
+    c.fillRect(ma - 3, mid + dx / 2, 6, bot - mid - dx / 2); c.fillRect(mb - 3, mid - dx / 2, 6, bot - mid + dx / 2); c.fillRect(ma, bot - 3, mb - ma, 6);
+    c.fillStyle = P.ink; c.font = "600 14px Overpass, system-ui, sans-serif";
+    c.fillText(`x = ${fmt(v.x, 1)} cm of mercury`, mb + 12, mid);
+    c.fillText("Inlet", ma - 16, y0 - R1 - 10); c.fillText("Throat", xb, y0 - R1 - 10);
+  }},
+
+ {id: "jump", name: "Hydraulic jump",
+  aim: "Aim: study a hydraulic jump below a sluice gate in a flume, and find the sequent depth and energy lost.",
+  inputs: [["Q", "Discharge", "L/s", 2, 40, 0.5, 12], ["b", "Flume width", "cm", 10, 60, 1, 30], ["y1", "Depth before the jump", "cm", 0.5, 8, 0.1, 1.5]],
+  calc(v) {
+    const q = v.Q / 1000 / (v.b / 100), y1 = v.y1 / 100, V1 = q / y1, Fr = V1 / Math.sqrt(g * y1);
+    if (Fr <= 1) return {main: ["Froude number before jump", fmt(Fr, 2)], stats: [["Velocity (m/s)", fmt(V1, 2)]], verdict: ["warn", "The flow is already subcritical, so no jump can form. Lower the gate (smaller y1) or increase the discharge."], Fr, y1, y2: y1};
+    const y2 = y1 / 2 * (Math.sqrt(1 + 8 * Fr * Fr) - 1), dE = (y2 - y1) ** 3 / (4 * y1 * y2);
+    const E1 = y1 + V1 * V1 / (2 * g), type = Fr < 1.7 ? "Undular jump" : Fr < 2.5 ? "Weak jump" : Fr < 4.5 ? "Oscillating jump" : Fr < 9 ? "Steady jump" : "Strong jump";
+    return {main: ["Sequent depth y2", `${fmt(y2 * 100, 2)} <small>cm</small>`], stats: [["Froude number Fr1", fmt(Fr, 2)], ["Jump type", type], ["Energy lost (cm)", fmt(dE * 100, 2)], ["Energy lost (%)", fmt(dE / E1 * 100, 1)], ["Jump length, about (cm)", fmt(6 * y2 * 100, 0)]],
+      verdict: [Fr >= 4.5 && Fr < 9 ? "ok" : "warn", Fr >= 4.5 && Fr < 9 ? "A steady, well-formed jump. This range is preferred in stilling basin design." : Fr < 4.5 ? "A weak or oscillating jump. It can send waves downstream, which designers try to avoid." : "A strong, rough jump with very high energy loss, which can damage the floor."], Fr, y1, y2};
+  },
+  theory: `<h2>Theory</h2><p>For a rectangular channel, momentum balance gives the sequent depth <code>y2 = (y1/2)(√(1 + 8 Fr1²) − 1)</code>, with <code>Fr1 = V1 / √(g y1)</code>.</p><p>The energy lost in the jump is <code>ΔE = (y2 − y1)³ / (4 y1 y2)</code>. Jumps are classed by Fr1: undular (1 to 1.7), weak (1.7 to 2.5), oscillating (2.5 to 4.5), steady (4.5 to 9) and strong (above 9). The jump length is roughly 6 y2.</p>`,
+  draw(c, W, H, v, r, t, P) {
+    const bed = H * 0.85, sc = Math.min(H * 0.6 / Math.max(r.y2, 0.001), 3000), gx = W * 0.18, jx = W * 0.45, jl = W * 0.2;
+    const d1 = r.y1 * sc, d2 = r.y2 * sc;
+    c.fillStyle = P.water; c.beginPath(); c.moveTo(W * 0.02, bed); c.lineTo(W * 0.02, bed - Math.min(H * 0.75, d2 * 1.4 + 30)); c.lineTo(gx, bed - Math.min(H * 0.75, d2 * 1.4 + 30)); c.lineTo(gx, bed - d1);
+    c.lineTo(jx, bed - d1);
+    for (let i = 0; i <= 20; i++) { const f = i / 20, x = jx + f * jl, y = d1 + (d2 - d1) * (1 - Math.cos(f * Math.PI)) / 2 + Math.sin(f * 14 + t * 8) * Math.min(6, (d2 - d1) * 0.1) * Math.sin(f * Math.PI); c.lineTo(x, bed - y); }
+    c.lineTo(W * 0.98, bed - d2); c.lineTo(W * 0.98, bed); c.closePath(); c.fill();
+    c.fillStyle = P.foam;
+    for (let i = 0; i < 30; i++) { const a = i * 2.39 + t * 3, rr = ((i * 7) % 10) / 10; const x = jx + jl * 0.15 + rr * jl * 0.6, y = bed - d1 - (d2 - d1) * 0.5 + Math.sin(a) * (d2 - d1) * 0.35; c.beginPath(); c.arc(x, y, 2.5, 0, 7); c.fill(); }
+    c.fillStyle = P.metal; c.fillRect(gx - 4, H * 0.05, 8, bed - d1 - H * 0.05);
+    c.fillRect(0, bed, W, 6);
+    c.fillStyle = P.ink; c.font = "600 14px Overpass, system-ui, sans-serif";
+    c.fillText("Sluice gate", gx + 10, H * 0.1);
+    c.fillText(`y1 = ${fmt(r.y1 * 100, 1)} cm`, gx + 10, bed - d1 - 8);
+    c.fillText(`y2 = ${fmt(r.y2 * 100, 1)} cm`, jx + jl + 10, bed - d2 - 8);
+  }},
+
+ {id: "darcy", name: "Darcy permeameter",
+  aim: "Aim: find the coefficient of permeability of a soil sample with a constant head permeameter, and check Darcy's law.",
+  inputs: [["soil", "Soil sample", "", ["Clean gravel", "Coarse sand", "Medium sand", "Fine sand", "Silty sand"], null, null, "Medium sand"], ["L", "Sample length", "cm", 5, 30, 1, 15], ["D", "Sample diameter", "cm", 5, 15, 0.5, 10], ["h", "Head difference", "cm", 2, 100, 1, 40]],
+  K: {"Clean gravel": 1e-2, "Coarse sand": 1e-3, "Medium sand": 2e-4, "Fine sand": 5e-5, "Silty sand": 1e-6},
+  calc(v) {
+    const K = this.K[v.soil], i = v.h / v.L, A = Math.PI * (v.D / 100) ** 2 / 4, Q = K * i * A, mL = Q * 1e6;
+    return {main: ["Flow through sample", `${mL >= 1 ? fmt(mL, 2) : mL.toPrecision(2)} <small>mL/s</small>`], stats: [["Permeability K (m/s)", K.toExponential(1)], ["Hydraulic gradient i", fmt(i, 2)], ["Darcy velocity (mm/s)", (K * i * 1000).toPrecision(3)], ["Time to collect 500 mL", 500 / mL < 3600 ? fmt(500 / mL, 0) + " s" : fmt(500 / mL / 3600, 1) + " h"]],
+      verdict: K < 1e-5 ? ["warn", "Flow is very slow for a constant head test. For fine soils like this, a falling head permeameter is the better method."] : ["ok", "Doubling the head doubles the flow: that straight-line link between flow and gradient is Darcy's law. Plot Q against i from your readings to check it."], mL};
+  },
+  theory: `<h2>Theory</h2><p>Darcy's law: <code>Q = K i A</code>, where <code>i = h / L</code> is the hydraulic gradient across the sample and A is its cross-section area. In the lab, K is found from the volume collected in a measured time: <code>K = Q L / (A h)</code>.</p><p>Typical K values: gravel about 10⁻² m/s, sands 10⁻³ to 10⁻⁵ m/s, silts 10⁻⁶ to 10⁻⁸ m/s and clays below 10⁻⁹ m/s. The constant head method suits coarse soils; the falling head method suits fine soils.</p>`,
+  draw(c, W, H, v, r, t, P) {
+    const cx = W * 0.42, cw = Math.min(W * 0.18, 30 + v.D * 6), top = H * 0.32, sl = Math.min(H * 0.42, 40 + v.L * 6), hp = Math.min(H * 0.26, v.h * 1.2);
+    c.fillStyle = P.water; c.fillRect(cx - cw / 2, top - 30, cw, 30);
+    c.fillStyle = P.soil; c.fillRect(cx - cw / 2, top, cw, sl);
+    c.fillStyle = P.soilDot; for (let i = 0; i < 70; i++) c.fillRect(cx - cw / 2 + ((i * 53) % cw), top + ((i * 31) % sl), 3, 3);
+    c.strokeStyle = P.metal; c.lineWidth = 3; c.strokeRect(cx - cw / 2, top - 30, cw, sl + 30);
+    const tx = W * 0.12, tw = W * 0.16, tl = top - 30 - hp;
+    c.fillStyle = P.water; c.fillRect(tx, Math.max(8, tl - 10), tw, 26); c.strokeRect(tx, Math.max(8, tl - 10), tw, 26);
+    c.beginPath(); c.moveTo(tx + tw, Math.max(8, tl) + 8); c.lineTo(cx, Math.max(8, tl) + 8); c.lineTo(cx, top - 30); c.stroke();
+    const ox = cx + cw / 2, oy = top + sl - 6;
+    c.beginPath(); c.moveTo(ox, oy); c.lineTo(W * 0.72, oy); c.stroke();
+    const bx = W * 0.68, bw = W * 0.14, bb = H * 0.95;
+    c.strokeRect(bx, bb - H * 0.2, bw, H * 0.2);
+    const fill = Math.min(1, (t * r.mL) / 500 % 1.0001);
+    c.fillStyle = P.water; c.fillRect(bx + 2, bb - H * 0.2 * fill, bw - 4, H * 0.2 * fill);
+    const rate = Math.min(8, 0.4 + Math.log10(1 + r.mL) * 2.5);
+    c.fillStyle = P.water; for (let k = 0; k < 4; k++) { const p = ((t * rate + k / 4) % 1); c.beginPath(); c.arc(W * 0.72 + 4, oy + p * (bb - H * 0.2 - oy), 3, 0, 7); c.fill(); }
+    c.fillStyle = P.ink; c.font = "600 14px Overpass, system-ui, sans-serif";
+    c.fillText("Constant head tank", tx, Math.max(8, tl - 10) + 44); c.fillText(v.soil, cx + cw / 2 + 10, top + sl / 2);
+    c.fillText(`h = ${fmt(v.h, 0)} cm`, cx + cw / 2 + 10, top - 12); c.fillText("Measuring jar", bx, bb - H * 0.2 - 8);
+  }}
+];
+
+let cur = EXP[0], vals = {}, res = null, readings = {}, t0 = performance.now();
+const root = document.documentElement;
+const dark = () => root.dataset.theme === "dark" || (root.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+const pal = () => dark()
+  ? {ink: "#e6eef0", water: "rgba(95,183,224,.45)", metal: "#9fb4bb", dye: "#ff4fa8", foam: "rgba(255,255,255,.75)", mercury: "#cfd6da", soil: "#6b4a2b", soilDot: "#a07850"}
+  : {ink: "#13242e", water: "rgba(31,120,168,.35)", metal: "#4b5d66", dye: "#d6127e", foam: "rgba(255,255,255,.9)", mercury: "#8a959b", soil: "#c9a46a", soilDot: "#8a6a3a"};
+
+function build() {
+  $("tabs").innerHTML = EXP.map(e => `<a href="#${e.id}" ${e === cur ? 'aria-current="page"' : ""}>${esc(e.name)}</a>`).join("");
+  $("aim").textContent = cur.aim;
+  $("theory").innerHTML = cur.theory;
+  vals = {};
+  $("ctl").innerHTML = cur.inputs.map(([k, l, u, a, b, s, d]) => {
+    vals[k] = d;
+    if (Array.isArray(a)) return `<label for="i-${k}">${esc(l)}</label><select id="i-${k}">${a.map(o => `<option ${o === d ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    return `<label for="i-${k}"><span>${esc(l)}${u ? " (" + esc(u) + ")" : ""}</span><b id="o-${k}">${d}</b></label><input id="i-${k}" type="range" min="${a}" max="${b}" step="${s}" value="${d}">`;
+  }).join("");
+  for (const [k, , , a] of cur.inputs) $("i-" + k).addEventListener("input", e => { vals[k] = Array.isArray(a) ? e.target.value : +e.target.value; if (!Array.isArray(a)) $("o-" + k).textContent = e.target.value; update(); });
+  update(); table();
+}
+function update() {
+  res = cur.calc(vals);
+  $("mainl").textContent = res.main[0]; $("mainv").innerHTML = res.main[1];
+  $("stats").innerHTML = res.stats.map(([l, v]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+  $("verdict").innerHTML = `<div class="${res.verdict[0]}">${esc(res.verdict[1])}</div>`;
+}
+function table() {
+  const rs = readings[cur.id] || [];
+  const head = [...cur.inputs.map(i => i[1] + (i[2] ? ` (${i[2]})` : "")), res.main[0], ...res.stats.map(s => s[0])];
+  $("obs").innerHTML = `<tr><th>No.</th>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>` +
+    (rs.length ? rs.map((r, i) => `<tr><td>${i + 1}</td>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length + 1}" style="text-align:left;color:var(--soft)">No readings yet.</td></tr>`);
+  $("obs").dataset.head = JSON.stringify(head);
+}
+$("rec").addEventListener("click", () => {
+  const strip = s => String(s).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  (readings[cur.id] = readings[cur.id] || []).push([...cur.inputs.map(i => vals[i[0]]), strip(res.main[1]), ...res.stats.map(s => s[1])]);
+  table();
+});
+$("clr").addEventListener("click", () => { readings[cur.id] = []; table(); });
+$("cp").addEventListener("click", e => {
+  const head = JSON.parse($("obs").dataset.head), rs = readings[cur.id] || [];
+  const q = s => /[",]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : s;
+  copy(e.target, ["No.", ...head].map(q).join(",") + "\n" + rs.map((r, i) => [i + 1, ...r].map(q).join(",")).join("\n"));
+});
+
+const cv = $("cv"), ctx = cv.getContext("2d");
+function frame(now) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (W && H && res) cur.draw(ctx, W, H, vals, res, still ? 0 : (now - t0) / 1000, pal());
+  requestAnimationFrame(frame);
+}
+function route() { cur = EXP.find(e => "#" + e.id === location.hash) || EXP[0]; build(); }
+addEventListener("hashchange", route);
+route();
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit Hydrograph Builder</title>
+<meta name="description" content="Build an SCS synthetic unit hydrograph from catchment area, stream length, slope and curve number.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<nav class="top"><a href="../index.html">← Hydro Tools</a></nav>
+<main class="band"><div class="wrap">
+  <h1>Unit Hydrograph Builder</h1>
+  <p class="sub">Make an SCS synthetic unit hydrograph for an ungauged catchment. It shows how 1 cm of rainfall excess, falling over the chosen duration, turns into flow at the outlet.</p>
+
+  <div class="calc">
+    <form class="panel" id="f">
+      <label for="a">Catchment area (km²)</label>
+      <input id="a" type="number" min="0.1" step="0.1" value="150">
+      <div class="row">
+        <div><label for="l">Main stream length (km)</label><input id="l" type="number" min="0.1" step="0.1" value="22"></div>
+        <div><label for="y">Average land slope (%)</label><input id="y" type="number" min="0.1" step="0.1" value="6"></div>
+      </div>
+      <div class="row">
+        <div><label for="cn">Curve Number</label><input id="cn" type="number" min="30" max="99" step="1" value="72"></div>
+        <div><label for="d">Rainfall excess duration (hours)</label><input id="d" type="number" min="0.1" step="0.1" value="1"></div>
+      </div>
+      <label for="pe">Rainfall excess to apply (cm), optional</label>
+      <input id="pe" type="number" min="0" step="0.1" value="1">
+      <div class="hint">At 1 cm you get the unit hydrograph itself. Any other value scales it to a direct runoff hydrograph.</div>
+      <div class="btns"><button type="button" id="cp">Copy ordinates as CSV</button></div>
+    </form>
+    <section class="panel result" aria-live="polite">
+      <div class="cap">Peak discharge</div>
+      <div class="big" id="qp">0 <small>m³/s</small></div>
+      <div class="stats" id="stats"></div>
+      <div class="fig"><svg id="ch" role="img" aria-label="Unit hydrograph, discharge against time"></svg></div>
+      <div id="msg"></div>
+    </section>
+  </div>
+
+  <div class="panel" style="margin-top:24px">
+    <h2>Hydrograph ordinates</h2>
+    <div class="scroll"><table id="tb"></table></div>
+  </div>
+
+  <section class="notes">
+    <h2>How it works</h2>
+    <p><b>Lag time</b> (SCS lag equation, US units inside): <code>tL = L^0.8 × (S + 1)^0.7 / (1900 × Y^0.5)</code> hours, with L the stream length in feet, <code>S = 1000/CN − 10</code> in inches, and Y the land slope in percent.</p>
+    <p><b>Time to peak</b> <code>Tp = D/2 + tL</code>, and <b>peak flow</b> for 1 cm of excess <code>Qp = 2.08 × A / Tp</code> (A in km², Tp in hours, Qp in m³/s).</p>
+    <p>The shape comes from the SCS dimensionless unit hydrograph, which gives q/Qp at each t/Tp. The time of concentration is about <code>tc = tL / 0.6</code>, and the duration D should be about 0.133 tc, never more than 0.25 Tp.</p>
+    <p class="hint">The SCS lag equation was developed for catchments up to about 8 km² in the US and is often stretched to larger basins. Calibrate with observed events whenever you can.</p>
+  </section>
+</div></main>
+<script src="../assets/common.js"></script>
+<script>
+{
+const {fmt, $, plot, copy} = H2O;
+const DUH = [[0,0],[0.1,0.03],[0.2,0.1],[0.3,0.19],[0.4,0.31],[0.5,0.47],[0.6,0.66],[0.7,0.82],[0.8,0.93],[0.9,0.99],[1,1],[1.1,0.99],[1.2,0.93],[1.3,0.86],[1.4,0.78],[1.5,0.68],[1.6,0.56],[1.7,0.46],[1.8,0.39],[1.9,0.33],[2,0.28],[2.2,0.207],[2.4,0.147],[2.6,0.107],[2.8,0.077],[3,0.055],[3.2,0.04],[3.4,0.029],[3.6,0.021],[3.8,0.015],[4,0.011],[4.5,0.005],[5,0]];
+const interp = r => { if (r >= 5) return 0; for (let i = 1; i < DUH.length; i++) if (r <= DUH[i][0]) { const [x0, y0] = DUH[i - 1], [x1, y1] = DUH[i]; return y0 + (y1 - y0) * (r - x0) / (x1 - x0); } return 0; };
+let ord = [];
+function run() {
+  const A = +$("a").value, L = +$("l").value, Y = +$("y").value, CN = +$("cn").value, D = +$("d").value, Pe = +$("pe").value;
+  if (!(A > 0 && L > 0 && Y > 0 && CN >= 30 && CN < 100 && D > 0)) { $("qp").textContent = "Check inputs"; return; }
+  const S = 1000 / CN - 10, tL = (L * 3280.84) ** 0.8 * (S + 1) ** 0.7 / (1900 * Math.sqrt(Y));
+  const Tp = D / 2 + tL, Qp = 2.08 * A / Tp, tc = tL / 0.6, Tb = 5 * Tp;
+  const dt = Math.max(D / 2, Tp / 10);
+  ord = [];
+  for (let t = 0; t <= Tb + 1e-9; t += dt) ord.push([+t.toFixed(3), interp(t / Tp) * Qp * Pe]);
+  let vol = 0; for (let i = 1; i < ord.length; i++) vol += (ord[i][1] + ord[i - 1][1]) / 2 * dt * 3600;
+  const depth = vol / (A * 1e6) * 100;
+  $("qp").innerHTML = `${fmt(Qp * Pe, 1)} <small>m³/s</small>`;
+  $("stats").innerHTML = [["Lag time (h)", fmt(tL, 2)], ["Time to peak (h)", fmt(Tp, 2)], ["Time of concentration (h)", fmt(tc, 2)], ["Base time (h)", fmt(Tb, 1)], ["Runoff depth check (cm)", fmt(depth, 2)]]
+    .map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  const fine = []; for (let i = 0; i <= 200; i++) { const t = Tb * i / 200; fine.push([t, interp(t / Tp) * Qp * Pe]); }
+  plot($("ch"), {xlab: "Time (hours)", ylab: "Discharge (m³/s)", xmin: 0, series: [{pts: fine, color: "#1f78a8", width: 3}, {pts: ord, color: "#d6127e", dots: true, r: 3}]});
+  const good = D <= 0.25 * Tp;
+  $("msg").innerHTML = good ? `<div class="ok">Duration is fine. A good value is about ${fmt(0.133 * tc, 2)} h.</div>`
+    : `<div class="warn">The duration is long for this catchment. Use about ${fmt(0.133 * tc, 2)} h, and no more than ${fmt(0.25 * Tp, 2)} h.</div>`;
+  $("tb").innerHTML = `<tr><th>Time (h)</th><th>Discharge (m³/s)</th></tr>` + ord.map(([t, q]) => `<tr><td>${fmt(t, 2)}</td><td>${fmt(q, 2)}</td></tr>`).join("");
+}
+for (const id of ["a", "l", "y", "cn", "d", "pe"]) $(id).addEventListener("input", run);
+$("f").addEventListener("submit", e => e.preventDefault());
+$("cp").addEventListener("click", e => copy(e.target, "Time (h),Discharge (m3/s)\n" + ord.map(o => o.join(",")).join("\n")));
+run();
+}
+</script>
+</body>
+</html>
